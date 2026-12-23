@@ -1,7 +1,10 @@
 -- | cinch-protobuf against the libraries it competes with, in one process: prost, the Rust
--- runtime, and Google's Python runtime on upb, through CPython embedded by `competitors/`, a
--- C-ABI library this program links. Built on Stage 3 and run by
--- `python3 infra/run.py --compare`. cinch-flatbuffers' compare.cinch, its pattern copied.
+-- runtime, and Google's Python runtime on upb, called the way a Rust or Python program calls
+-- this library, through cinch-bindings' `crates` and `pypi` routes (bench/routes.cinch). The
+-- same two are also reached through the C-ABI shims competitors/ writes by hand (`prost-shim`,
+-- `upb-shim`), so the routes' cost is measured against them. Built on Stage 3 with both routes
+-- and routes/crates, and run by `python3 infra/run.py --compare`. cinch-flatbuffers'
+-- compare.cinch, its pattern copied.
 --
 -- Three cases on bench.Order (bench/bench.proto), the bytes prost encodes for the example
 -- order, each a call per library per round, timed by the runtime's monotonic clock around
@@ -10,21 +13,24 @@
 --   decode/verified  read-passes reads of the order, each summing the answer bench/order
 --                    describes; this library decodes into a message first, checking all
 --                    decoding checks, as prost and upb do.
---   decode/trusted   the same reads; this library reads straight from the bytes, checking
---                    only bounds. prost and upb have no such read, so they run their
---                    verified one again, in the same round.
+--   decode/trusted   the same reads, this library's straight from the bytes, checking only
+--                    bounds. prost and upb have no such read, so this case is this library's
+--                    alone.
 --   encode           the order decoded once, then encoded write-count times, the lengths
 --                    summed and every byte of the last encoding added.
 --
 -- Prints one line per case, library and round: case, library, nanoseconds, answer.
 -- The rounds interleave the libraries, so a disturbance on the machine reaches all of them.
--- CPython starts, imports the runtime and builds its class before the first round. The
--- input is also written to gen/order.bin, for bench/profile.cinch.
+-- CPython starts and imports the runtime before the first round. The shim builds upb's class
+-- then; the route builds it inside each of its timed calls, a fraction of a millisecond, since
+-- Stage 3 refuses the binding that would keep it across calls (bench/routes.cinch, `upb-run`).
+-- The input is also written to gen/order.bin, for bench/profile.cinch.
 --
 -- Exit status: 0 done; 2 the descriptor set or the input is missing; 3 the Python runtime
--- could not be started. A library that fails prints its answer as the most negative I64.
+-- could not be started, by either way, or is not upb. A library that fails prints its answer as the most negative I64.
 
 import bench/order
+import bench/routes
 import data/bytes
 import data/core
 import data/path (path-from-string)
@@ -35,8 +41,8 @@ import protobuf/schema
 import protobuf/wire
 import tests/check (i64-text)
 
+
 foreign import ccall "cinch_clock_monotonic_ns" now-ns: [IO] I64
-foreign import ccall "cmp_bench_input" raw-input: I64 -> I64 -> [IO] I64
 foreign import ccall "cmp_prost_read" raw-prost-read: I64 -> I64 -> I64 -> [IO] I64
 foreign import ccall "cmp_prost_write" raw-prost-write: I64 -> I64 -> I64 -> [IO] I64
 foreign import ccall "cmp_python_start" raw-python-start: I64 -> I64 -> [IO] I64
@@ -69,72 +75,68 @@ slurp path = do
         Err _ -> bytes-new 0
         Ok b -> b
 
--- | The Rust and Python sides of each workload. One function per foreign import: Stage 3 calls
+-- | The shims' sides of each workload. One function per foreign import: Stage 3 calls
 -- one only where it is named, with every argument. The buffer's length is read after the
 -- call, so the bytes outlive it.
-prost-read: Bytes -> [IO] I64
-prost-read x = do
+shim-prost-read: Bytes -> [IO] I64
+shim-prost-read x = do
   r <- raw-prost-read (bytes-data x) (bytes-len-i64 x) read-passes
   if 0 <= bytes-len-i64 x then r else failed
 
-prost-write: Bytes -> [IO] I64
-prost-write x = do
+shim-prost-write: Bytes -> [IO] I64
+shim-prost-write x = do
   r <- raw-prost-write (bytes-data x) (bytes-len-i64 x) write-count
   if 0 <= bytes-len-i64 x then r else failed
 
-upb-read: Bytes -> [IO] I64
-upb-read x = do
+shim-upb-read: Bytes -> [IO] I64
+shim-upb-read x = do
   r <- raw-upb-read (bytes-data x) (bytes-len-i64 x) read-passes
   if 0 <= bytes-len-i64 x then r else failed
 
-upb-write: Bytes -> [IO] I64
-upb-write x = do
+shim-upb-write: Bytes -> [IO] I64
+shim-upb-write x = do
   r <- raw-upb-write (bytes-data x) (bytes-len-i64 x) write-count
   if 0 <= bytes-len-i64 x then r else failed
 
-one: Pool -> I64 -> String -> String -> Bytes -> [IO] I64
-one pool t workload name x =
+-- | One call of the case `workload` by the library `name`; `set` is the descriptor set upb builds its class from.
+one: Pool -> I64 -> Bytes -> String -> String -> Bytes -> [IO] I64
+one pool t set workload name x =
   if workload == "encode" then
     (if name == "cinch-protobuf" then write-encoded pool t x (nat-of write-count)
-      else if name == "prost" then prost-write x
-      else upb-write x)
+      else if name == "prost" then prost-write x write-count
+      else if name == "upb" then upb-run set x 1 write-count
+      else if name == "prost-shim" then shim-prost-write x
+      else shim-upb-write x)
   else (if name == "cinch-protobuf" then
           (if workload == "decode/trusted" then read-view x 0 (nat-of read-passes) else read-decoded pool t x 0 (nat-of read-passes))
-      else if name == "prost" then prost-read x
-      else upb-read x)
+      else if name == "prost" then prost-read x read-passes
+      else if name == "upb" then upb-run set x 0 read-passes
+      else if name == "prost-shim" then shim-prost-read x
+      else shim-upb-read x)
 
-timed: Pool -> I64 -> String -> String -> Bytes -> [IO] Unit
-timed pool t workload name x = do
+timed: Pool -> I64 -> Bytes -> String -> String -> Bytes -> [IO] Unit
+timed pool t set workload name x = do
   t0 <- now-ns
-  s <- one pool t workload name x
+  s <- one pool t set workload name x
   t1 <- now-ns
   say (string-concat workload (string-concat " " (string-concat name (string-concat " " (string-concat (i64-text (wrapping-sub-i64 t1 t0)) (string-concat " " (i64-text s)))))))
 
-rounds: Pool -> I64 -> Nat -> Bytes -> [IO] Int
-rounds pool t k x =
+rounds: Pool -> I64 -> Bytes -> Nat -> Bytes -> [IO] Int
+rounds pool t set k x =
   if k == 0 then 0
     else do
-      _ <- timed pool t "decode/verified" "cinch-protobuf" x
-      _ <- timed pool t "decode/verified" "prost" x
-      _ <- timed pool t "decode/verified" "upb" x
-      _ <- timed pool t "decode/trusted" "cinch-protobuf" x
-      _ <- timed pool t "decode/trusted" "prost" x
-      _ <- timed pool t "decode/trusted" "upb" x
-      _ <- timed pool t "encode" "cinch-protobuf" x
-      _ <- timed pool t "encode" "prost" x
-      _ <- timed pool t "encode" "upb" x
-      rounds pool t (k - 1) x
-
--- | The example order's bytes, as prost encodes them.
-bench-input: Unit -> [IO] Bytes
-bench-input _ = do
-  let room = bytes-new 65536
-  n <- raw-input (bytes-data room) 65536
-  if n < 0 || 65536 < n then bytes-new 0
-    else do
-      let out = bytes-new (nat-of n)
-      let _ = copy-bytes out 0 room 0 n
-      out
+      _ <- timed pool t set "decode/verified" "cinch-protobuf" x
+      _ <- timed pool t set "decode/verified" "prost" x
+      _ <- timed pool t set "decode/verified" "upb" x
+      _ <- timed pool t set "decode/verified" "prost-shim" x
+      _ <- timed pool t set "decode/verified" "upb-shim" x
+      _ <- timed pool t set "decode/trusted" "cinch-protobuf" x
+      _ <- timed pool t set "encode" "cinch-protobuf" x
+      _ <- timed pool t set "encode" "prost" x
+      _ <- timed pool t set "encode" "upb" x
+      _ <- timed pool t set "encode" "prost-shim" x
+      _ <- timed pool t set "encode" "upb-shim" x
+      rounds pool t set (k - 1) x
 
 -- | `b` written to `path`, replacing it.
 spill: String -> Bytes -> [IO] Unit
@@ -147,10 +149,16 @@ spill path b = do
       closed <- file-close f
       ()
 
+-- | Every round, when Python's protobuf runtime is upb; 3 when it is not.
+with-upb: Pool -> I64 -> Bytes -> Bytes -> [IO] Int
+with-upb pool t set x = do
+  ready <- upb-ready ()
+  if ready then rounds pool t set rounds-wanted x else 3
+
 main: [IO] Int
 main = do
   set <- slurp "gen/bench.pb"
-  x <- bench-input ()
+  x <- example-input ()
   _ <- spill "gen/order.bin" x
   case pool-load set of
     None -> 2
@@ -159,5 +167,5 @@ main = do
       let path = string-to-bytes "gen/bench.pb"
       started <- raw-python-start (bytes-data path) (bytes-len-i64 path)
       if t < 0 || eq-i64 (bytes-len-i64 x) 0 then 2
-        else if eq-i64 started 0 then rounds pool t rounds-wanted x
+        else if eq-i64 started 0 then with-upb pool t set x
         else 3

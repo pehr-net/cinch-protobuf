@@ -1,8 +1,10 @@
-# The libraries cinch-protobuf competes with, running the workloads its bench runs: prost, the
-# Rust protobuf crate most Rust programs use, and Google's Python runtime on upb, through an
-# embedded CPython. A shared library behind a C ABI that compare.cinch calls (src/lib.rs),
-# built on the VM only: a Cinch program's runtime is itself a Rust static library, and two in
-# one link both define Rust's allocator. The program finds it at run time through its rpath.
+# prost's side of cinch-protobuf's bench: the bench message's structs, derived with prost's macros,
+# and the few plain Rust functions a Rust program would write around prost (src/lib.rs). As an
+# rlib, a dependency of routes/crates, through which compare.cinch calls prost by cinch-bindings'
+# `crates` route. As a shared library, the hand-written C-ABI shims the route is measured
+# against, prost and Google's Python runtime on upb through an embedded CPython: built on the VM
+# only, since a Cinch program's runtime is itself a Rust static library and two in one link both
+# define Rust's allocator; the program finds it at run time through its rpath.
 # cinch-flatbuffers' competitors/Cargo.toml, its pattern copied.
 [package]
 name = "protobuf-competitors"
@@ -15,7 +17,7 @@ publish = false
 
 [lib]
 name = "protobuf_competitors"
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 # Apache-2.0. The Rust protobuf runtime; its derive macro builds the codec from the structs in

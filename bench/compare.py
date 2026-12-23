@@ -2,13 +2,15 @@
 """Run compare.cinch's executable, report each library's median per case, and write the record.
 
 The program times cinch-protobuf, prost and upb in its own process, each around one call per
-case and round (compare.cinch). This runs it, drops its first round as warm-up, and prints
+case and round (compare.cinch): prost and upb through cinch-bindings' routes, as a Rust or
+Python program calls this library, and again through competitors/' hand-written C-ABI shims
+(`prost-shim`, `upb-shim`, variants the tally leaves out), to show what the routes cost. This runs it, drops its first round as warm-up, and prints
 every library's median time per case and its ratio to cinch-protobuf's. The libraries must give
 the same answer, or the run fails. cinch-flatbuffers' bench/compare.py, adapted.
 
-With --record, it also writes the run's record (cinch-arrow's portbench/README.md): the
-context and every measured round of every library. bench/record.py is a copy of cinch-arrow's
-portbench/record.py; cinch-arrow's portbench/render.py makes the report and the README's speed
+With --record, it also writes the run's record (private-runner's portbench/README.md): the
+context and every measured round of every library. bench/record.py is a copy of private-runner's
+portbench/record.py; private-runner's portbench/render.py makes the report and the README's speed
 section from the record.
 
 Usage: compare.py COMPARE_EXE VENV [--record PATH --machine NAME --compiler-tree DIR [--patches DIR]
@@ -30,20 +32,29 @@ import record  # noqa: E402 - bench/record.py, beside this file
 OURS = "cinch-protobuf"
 WARMUP = 1
 # Which input each library's read trusts. prost and upb check everything decoding checks, as
-# this library's decode does; its view reads the bytes checking only bounds. prost and upb have
-# no trusted read, so decode/trusted compares this library's trusted read with their verified one.
-VERIFIED = {OURS: "verified", "prost": "verified", "upb": "verified"}
-INPUTS = {"decode/verified": VERIFIED, "decode/trusted": {**VERIFIED, OURS: "trusted"}}
+# this library's decode does; its view reads the bytes checking only bounds, which prost and
+# upb have no counterpart for, so decode/trusted is this library's alone.
+INPUTS = {
+    "decode/verified": {name: "verified" for name in (OURS, "prost", "upb", "prost-shim", "upb-shim")},
+    "decode/trusted": {OURS: "trusted"},
+}
 
 
 def implementations():
+    prost = record.crate_version(HERE.parent / "routes" / "crates" / "Cargo.lock", "prost")
+    protobuf = record.dist_version("protobuf")
     return {
         OURS: {"role": "cinch", "package": OURS, "version": None},
-        "prost": {"role": "rust", "package": "prost",
-                  "version": record.crate_version(HERE.parent / "competitors" / "Cargo.lock", "prost"),
-                  "via": "competitors' C ABI (cmp_prost_*), structs derived with prost's macros"},
-        "upb": {"role": "python", "package": "protobuf", "version": record.dist_version("protobuf"),
-                "via": "competitors' C ABI, CPython embedded by pyo3; the class built at run time from the descriptor set"},
+        "prost": {"role": "rust", "package": "prost", "version": prost,
+                  "via": "cinch-bindings' crates route: prost's decode and encode_to_vec by path, structs derived "
+                         "with prost's macros (bench/routes.cinch)"},
+        "upb": {"role": "python", "package": "protobuf", "version": protobuf,
+                "via": "cinch-bindings' pypi route, call by call; the class built at run time from the descriptor "
+                       "set (bench/routes.cinch)"},
+        "prost-shim": {"role": "rust", "package": "prost", "version": prost, "variant": "shim",
+                       "via": "competitors' hand-written C ABI (cmp_prost_*), the loop in Rust"},
+        "upb-shim": {"role": "python", "package": "protobuf", "version": protobuf, "variant": "shim",
+                     "via": "competitors' hand-written C ABI, CPython embedded by pyo3, the loop in Python"},
     }
 
 
@@ -70,7 +81,9 @@ def main():
                   "then encoded 20,000 times; the answer sums the lengths and the last encoding's "
                   "bytes. All three libraries write identical bytes.")
     site = glob.glob(os.path.join(args.venv, "lib", "python3*", "site-packages"))
-    env = dict(os.environ, CINCH_PROTOBUF_SITE=site[0] if site else "")
+    # The venv's site-packages reach both ways to Python: the shims' through
+    # CINCH_PROTOBUF_SITE, the route's embedded CPython through PYTHONPATH.
+    env = dict(os.environ, CINCH_PROTOBUF_SITE=site[0] if site else "", PYTHONPATH=site[0] if site else "")
     out = subprocess.run([args.exe], capture_output=True, text=True, check=False, env=env)
     if out.returncode:
         sys.exit(f"{args.exe} exited {out.returncode}: {out.stderr.strip()[-400:]}\n{out.stdout[-400:]}")

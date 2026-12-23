@@ -1,6 +1,11 @@
-//! The workloads of cinch-protobuf's bench through the libraries it competes with, and the C
-//! functions compare.cinch calls to time them beside its own: prost, and Google's Python runtime
-//! on upb, through CPython embedded in the caller's process.
+//! prost's side of cinch-protobuf's bench, and the hand-written C-ABI shims the routes are
+//! measured against.
+//!
+//! compare.cinch calls prost through cinch-bindings' `crates` route (bench/routes.cinch):
+//! prost's own `decode` and `encode_to_vec`, and the plain functions a Rust program would write
+//! around them, [`example_bytes`], [`answer`], [`byte_len`] and [`byte_sum`]. The C functions
+//! below run the same workloads behind a C ABI, prost and Google's Python runtime on upb through
+//! CPython embedded in the caller's process: a second way to the same libraries.
 //!
 //! The message is `bench.Order` (bench/bench.proto). Rust's side is the structs below, written
 //! as `prost-build` would write them, with prost's derive building the codec; no code generator
@@ -107,6 +112,21 @@ pub fn answer(o: &Order) -> i64 {
         acc = acc.wrapping_add(*c as i64);
     }
     acc + o.paid as i64 + o.ship_to.as_ref().map_or(0, |a| a.city.len() as i64)
+}
+
+/// The example order, encoded by prost: the bytes every library reads.
+pub fn example_bytes() -> Vec<u8> {
+    example_order().encode_to_vec()
+}
+
+/// The length of an encoding, as a Rust program reads it from the `Vec` prost returns.
+pub fn byte_len(b: &[u8]) -> i64 {
+    b.len() as i64
+}
+
+/// Every byte of an encoding added up, so a sum depends on the bytes written.
+pub fn byte_sum(b: &[u8]) -> i64 {
+    b.iter().fold(0i64, |a, x| a.wrapping_add(*x as i64))
 }
 
 unsafe fn input<'a>(p: *const u8, len: i64) -> &'a [u8] {

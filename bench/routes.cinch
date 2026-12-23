@@ -1,0 +1,223 @@
+-- | prost and Google's Python runtime on upb, as compare.cinch calls them: through
+-- cinch-bindings' `crates` and `pypi` routes (its project/README.md, "Calling Rust and
+-- Python"), each function declared below and called as declared, the way a Rust or a Python
+-- program calls this library. Nothing per call is written by hand on the other side: prost's
+-- `decode` and `encode_to_vec` are called by path, and Python's runtime call by call, as a
+-- Python user's code would call it; competitors/ holds only the bench message's structs and the
+-- plain Rust a program writes around prost (`answer`, `byte_len`, `byte_sum`).
+--
+-- Each workload keeps compare.cinch's contract: a read is `passes` decodes of the order's bytes,
+-- each followed by its answer (bench/order.cinch says what it sums), summed; a write decodes the
+-- bytes once, then encodes `count` times, summing the lengths, then every byte of the last
+-- encoding. A call that fails gives `failed-i64`, so the sums disagree and the run fails.
+
+import data/bytes
+import data/core
+import data/nat
+import data/option
+import data/string
+import protobuf/wire (nat-of)
+import route/held
+import route/py
+
+export example-input, prost-read, prost-write, upb-ready, upb-run
+
+-- prost, by the `crates` route.
+foreign import ccall "protobuf_competitors::example_bytes" route-example: [IO] Held
+foreign import ccall "<protobuf_competitors::Order as prost::Message>::decode(&[u8])" prost-decode: Held -> [IO] Held
+foreign import ccall "protobuf_competitors::answer" prost-answer: Held -> [IO] I64
+foreign import ccall "<protobuf_competitors::Order as prost::Message>::encode_to_vec" prost-encode: Held -> [IO] Held
+foreign import ccall "protobuf_competitors::byte_len" byte-len: Held -> [IO] I64
+foreign import ccall "protobuf_competitors::byte_sum" byte-sum: Held -> [IO] I64
+
+-- Python's protobuf runtime, by the `pypi` route: what its user writes, call by call.
+foreign import ccall "py:google.protobuf.internal.api_implementation.Type" py-runtime: [IO] Held
+foreign import ccall "py:google.protobuf.descriptor_pb2.FileDescriptorSet.FromString" set-from: Held -> [IO] Held
+foreign import ccall "py:google.protobuf.descriptor_pool.DescriptorPool" pool-new: [IO] Held
+foreign import ccall "py:.file" set-files: Held -> [IO] Held
+foreign import ccall "py:.Add" pool-add: Held -> Held -> [IO] Held
+foreign import ccall "py:.FindMessageTypeByName" pool-find: Held -> Held -> [IO] Held
+foreign import ccall "py:google.protobuf.message_factory.GetMessageClass" class-of: Held -> [IO] Held
+foreign import ccall "py:.FromString" from-string: Held -> Held -> [IO] Held
+foreign import ccall "py:.SerializeToString" serialize: Held -> [IO] Held
+foreign import ccall "py:.id" order-id: Held -> [IO] I64
+foreign import ccall "py:.customer" order-customer: Held -> [IO] Held
+foreign import ccall "py:.items" order-items: Held -> [IO] Held
+foreign import ccall "py:.codes" order-codes: Held -> [IO] Held
+foreign import ccall "py:.paid" order-paid: Held -> [IO] I64
+foreign import ccall "py:.ship_to" order-ship-to: Held -> [IO] Held
+foreign import ccall "py:.city" address-city: Held -> [IO] Held
+foreign import ccall "py:.quantity" item-quantity: Held -> [IO] I64
+foreign import ccall "py:.tags" item-tags: Held -> [IO] Held
+foreign import ccall "py:.encode" text-encode: Held -> [IO] Held
+foreign import ccall "py:sum" py-sum: Held -> [IO] I64
+
+-- | The example order's bytes, as prost encodes them, or no bytes.
+example-input: Unit -> [IO] Bytes
+example-input _ = do
+  h <- route-example
+  got <- held-bytes h
+  _ <- release h
+  case got of
+    Some b -> b
+    None -> bytes-new 0
+
+-- prost ----------------------------------------------------------------------------
+
+prost-read: Bytes -> I64 -> [IO] I64
+prost-read x passes = with-bytes x (\v -> prost-passes v 0 (nat-of passes))
+
+prost-passes: Held -> I64 -> Nat -> [IO] I64
+prost-passes v acc k =
+  if k == 0 then acc
+    else do
+      o <- prost-decode v
+      a <- prost-answer o
+      _ <- release o
+      prost-passes v (wrapping-add-i64 acc a) (k - 1)
+
+prost-write: Bytes -> I64 -> [IO] I64
+prost-write x count = with-bytes x (\v -> prost-encodes-of v count)
+
+prost-encodes-of: Held -> I64 -> [IO] I64
+prost-encodes-of v count = do
+  o <- prost-decode v
+  r <- prost-encodes o 0 (nat-of count)
+  _ <- release o
+  r
+
+prost-encodes: Held -> I64 -> Nat -> [IO] I64
+prost-encodes o acc k =
+  if k == 0 then acc
+    else do
+      e <- prost-encode o
+      n <- byte-len e
+      t <- (if k == 1 then byte-sum e else 0)
+      _ <- release e
+      prost-encodes o (wrapping-add-i64 acc (wrapping-add-i64 n t)) (k - 1)
+
+-- upb -------------------------------------------------------------------------------
+
+-- | True when Python's protobuf runtime is upb.
+upb-ready: Unit -> [IO] Bool
+upb-ready _ = do
+  kind <- py-runtime
+  name <- held-text kind
+  _ <- release kind
+  is-upb name
+
+is-upb: Option String -> Bool
+is-upb name = case name of
+  Some s -> s == "upb"
+  None -> False
+
+-- | `n` calls of upb's workload `kind` (0 a read, 1 a write) on the order's bytes `x`, with the
+-- class of `bench.Order` built first from the descriptor set `set`, as a Python user builds it.
+-- The class is built inside each timed call, a fraction of a millisecond, because compare's
+-- own module cannot hold it: Stage 3 refuses the `let` that would bind it there.
+upb-run: Bytes -> Bytes -> I64 -> I64 -> [IO] I64
+upb-run set x kind n = do
+  b <- py-bytes set
+  fds <- set-from b
+  files <- set-files fds
+  pool <- pool-new
+  count <- py-len files
+  _ <- add-files pool files 0 (nat-of count)
+  wanted <- py-str "bench.Order"
+  desc <- pool-find pool wanted
+  cls <- class-of desc
+  r <- (if eq-i64 kind 0 then upb-read cls x n else upb-write cls x n)
+  _ <- release cls
+  _ <- release desc
+  _ <- release wanted
+  _ <- release pool
+  _ <- release files
+  _ <- release fds
+  _ <- release b
+  r
+
+add-files: Held -> Held -> I64 -> Nat -> [IO] Unit
+add-files pool files i k =
+  if k == 0 then ()
+    else do
+      f <- py-item files i
+      d <- pool-add pool f
+      _ <- release d
+      _ <- release f
+      add-files pool files (wrapping-add-i64 i 1) (k - 1)
+
+upb-read: Held -> Bytes -> I64 -> [IO] I64
+upb-read cls x passes = do
+  b <- py-bytes x
+  r <- upb-passes cls b 0 (nat-of passes)
+  _ <- release b
+  r
+
+upb-passes: Held -> Held -> I64 -> Nat -> [IO] I64
+upb-passes cls b acc k =
+  if k == 0 then acc
+    else do
+      o <- from-string cls b
+      a <- upb-answer o
+      _ <- release o
+      upb-passes cls b (wrapping-add-i64 acc a) (k - 1)
+
+-- | `len(s.encode())` of the text attribute `h` holds, which is released.
+encoded-len: Held -> [IO] I64
+encoded-len h = do
+  e <- text-encode h
+  n <- py-len e
+  _ <- release e
+  _ <- release h
+  n
+
+upb-answer: Held -> [IO] I64
+upb-answer o = do
+  id <- order-id o
+  customer <- order-customer o
+  cn <- encoded-len customer
+  codes <- order-codes o
+  nc <- py-len codes
+  sc <- py-sum codes
+  _ <- release codes
+  items <- order-items o
+  ni <- py-len items
+  si <- items-sum items 0 0 (nat-of ni)
+  _ <- release items
+  paid <- order-paid o
+  ship <- order-ship-to o
+  city <- address-city ship
+  ln <- encoded-len city
+  _ <- release ship
+  wrapping-add-i64 (wrapping-add-i64 (wrapping-add-i64 id cn) (wrapping-add-i64 nc sc)) (wrapping-add-i64 (wrapping-add-i64 si paid) ln)
+
+items-sum: Held -> I64 -> I64 -> Nat -> [IO] I64
+items-sum items i acc k =
+  if k == 0 then acc
+    else do
+      it <- py-item items i
+      q <- item-quantity it
+      tags <- item-tags it
+      nt <- py-len tags
+      _ <- release tags
+      _ <- release it
+      items-sum items (wrapping-add-i64 i 1) (wrapping-add-i64 acc (wrapping-add-i64 q nt)) (k - 1)
+
+upb-write: Held -> Bytes -> I64 -> [IO] I64
+upb-write cls x count = do
+  b <- py-bytes x
+  o <- from-string cls b
+  r <- upb-encodes o 0 (nat-of count)
+  _ <- release o
+  _ <- release b
+  r
+
+upb-encodes: Held -> I64 -> Nat -> [IO] I64
+upb-encodes o acc k =
+  if k == 0 then acc
+    else do
+      e <- serialize o
+      n <- py-len e
+      t <- (if k == 1 then py-sum e else 0)
+      _ <- release e
+      upb-encodes o (wrapping-add-i64 acc (wrapping-add-i64 n t)) (k - 1)

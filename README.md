@@ -4,7 +4,7 @@ Protocol Buffers' binary wire format in Cinch: a reader and a writer driven by m
 descriptions given as data. A `.proto` is compiled once by `protoc --descriptor_set_out`
 into a FileDescriptorSet, and the program reads that set at run time; nothing is generated,
 no protoc plugin emits Cinch source. It is one of the Cinch Ports, the first of our three
-Cinch projects (cinch-arrow's README, "Three projects").
+Cinch projects (private-runner's README, "Three projects").
 
 **An independent implementation, owned by Pehr Anderson, in deference to the upstream
 authors.** It is not affiliated with or endorsed by Google, the Protocol Buffers project or
@@ -71,8 +71,8 @@ through CPython embedded in the same library by pyo3, its message class built at
 from the same descriptor set.
 
 The newest run, rendered from the newest record in `bench/results/` by
-`uv run ../cinch-arrow/portbench/render.py .` after `python3 infra/run.py --compare`
-(cinch-arrow's portbench/README.md says what a record holds and how the intervals and tests
+`uv run ../private-runner/portbench/render.py .` after `python3 infra/run.py --compare`
+(private-runner's portbench/README.md says what a record holds and how the intervals and tests
 are computed):
 
 <!-- portbench:begin -->
@@ -108,10 +108,10 @@ flag; that work waits to be ranked against the other ports'.
 
 ## Working here
 
-- **Cinch runs only on the VM.** `cincha.test`, which cinch-arrow's deploy-tool stack builds and
+- **Cinch runs only on the VM.** `cincha.test`, which private-runner's deploy-tool stack builds and
   owns, contains Cinch, its compiler, protoc, the conformance runner and the competitors.
   `infra/run.py` ships the files `infra/conf.py` names to the VM over ssh and runs each step
-  there in the sandboxes cinch-arrow defines: builds with no network, fetches with the
+  there in the sandboxes private-runner defines: builds with no network, fetches with the
   internet but no private networks.
 
   ```
@@ -124,8 +124,8 @@ flag; that work waits to be ranked against the other ports'.
   python3 infra/run.py --opt-level 0    # any of the above, unoptimised
   ```
 
-- **The compiler of record is Stage 3 at upstream plus cinch-arrow's patch series**, as
-  cinch-arrow builds it on the VM (`STAGE3`, `STAGE3_PROJECT` in `infra/conf.py`).
+- **The compiler of record is Stage 3 at upstream plus the Cinch Patch Series**, as
+  private-runner builds it on the VM (`STAGE3`, `STAGE3_PROJECT` in `infra/conf.py`).
 - **Descriptions come from protoc, at run time.** `conformance/descriptors.py` runs protoc
   over the suite's protos and `bench/*.proto` into `gen/*.pb`; the programs read those
   files. A new message needs a `.proto`, never Cinch source written for it.
@@ -133,7 +133,7 @@ flag; that work waits to be ranked against the other ports'.
 
 ## Friction met
 
-For cinch-arrow's friction log, which this repository does not edit; each is also in the
+For the friction log (cinch-patch-series, friction.md), which this repository does not edit; each is also in the
 hand-over note to the session that started this work.
 
 1. `own` is a reserved word, so it cannot name a binding, and the error does not say so.
