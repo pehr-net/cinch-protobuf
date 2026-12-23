@@ -17,7 +17,7 @@ gen/
 /scratch/*
 !/scratch/README.md
 
-# Python caches of infra/'s and conformance/'s scripts.
+# Python caches of bench/'s and conformance/'s scripts.
 __pycache__/
 
 # This checkout's run leavings; only the README and the cache tag are tracked (pul scratch).

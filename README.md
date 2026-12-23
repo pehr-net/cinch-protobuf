@@ -52,7 +52,7 @@ portbench/README.md, "Integrity"): 10 launches of the program, each of 21 rounds
 warm-up:
 
 ```
-python3 infra/run.py --compare
+run.py compare
 ```
 
 `--launches N` and `--rounds N` make a shorter trial, whose record stays preliminary.
@@ -84,7 +84,7 @@ variants: prost cost about the same either way, and upb's field-by-field read th
 about three times the shim's, which looped inside Python.
 
 The newest run, rendered from the newest record in `bench/results/` by
-`uv run ../private-runner/portbench/render.py .` after `python3 infra/run.py --compare`
+`uv run ../private-runner/portbench/render.py .` after `run.py compare`
 (private-runner's portbench/README.md says what a record holds and how the intervals and tests
 are computed):
 
@@ -123,28 +123,30 @@ flag; that work waits to be ranked against the other ports'.
 
 ## Working here
 
-- **Cinch runs only on the VM.** `cincha.test`, which private-runner's deploy-tool stack builds and
-  owns, contains Cinch, its compiler, protoc, the conformance runner and the competitors.
-  `infra/run.py` ships the files `infra/conf.py` names to the VM over ssh and runs each step
-  there in the sandboxes private-runner defines: builds with no network, fetches with the
-  internet but no private networks.
+- **Cinch never runs on the workstation.** `port.json` names the files that go to the machine
+  set aside for Cinch and the steps run there, each a script of this repository's in `steps/`,
+  run in the shipped tree inside a sandbox (build: no network; fetch: no private network, and
+  it runs nothing it downloads). A porting driver, `run.py`, ships the tree and runs a step
+  through the runner its user configures; each script reads the places it needs (`$PORT_SRC`,
+  `$PORT_CACHE`, `$CINCH_PROJECT`, ...) from its environment, and `steps/env.sh` says where
+  protobuf's source, its build and the venv live among them.
 
   ```
-  python3 infra/run.py --fetch          # protobuf v37.1, abseil, jsoncpp, wheels, crates: once
-  python3 infra/run.py --tools          # protoc, the conformance runner, the Python venv
-  python3 infra/run.py                  # descriptors, then the test suite (main.cinch)
-  python3 infra/run.py --conformance    # the conformance suite against testee.cinch
-  python3 infra/run.py --compare        # the speed table
-  python3 infra/run.py --profile        # callgrind over profile.cinch
-  python3 infra/run.py --opt-level 0    # any of the above, unoptimised
+  run.py fetch              # protobuf v37.1, abseil, jsoncpp, wheels, crates: once
+  run.py tools              # protoc, the conformance runner, the Python venv
+  run.py test               # descriptors, then the test suite (main.cinch)
+  run.py test -- 0          # the same, unoptimised
+  run.py conformance        # the conformance suite against testee.cinch; its report into scratch/conformance/
+  run.py compare            # the speed table (a timing step)
+  run.py profile            # callgrind over profile.cinch
   ```
 
-- **The compiler of record is Stage 3 at upstream plus the Cinch Patch Series**, as
-  private-runner builds it on the VM (`STAGE3`, `STAGE3_PROJECT` in `infra/conf.py`).
+- **The compiler of record is Stage 3 at upstream plus the Cinch Patch Series**, the
+  `$CINCH_STAGE3` and `$CINCH_PROJECT` the runner gives.
 - **Descriptions come from protoc, at run time.** `conformance/descriptors.py` runs protoc
   over the suite's protos and `bench/*.proto` into `gen/*.pb`; the programs read those
   files. A new message needs a `.proto`, never Cinch source written for it.
-- **Every pin carries its licence** (`infra/conf.py`, `competitors/Cargo.toml`).
+- **Every pin carries its licence** (`upstream.json`, `steps/env.sh`, `competitors/Cargo.toml`).
 
 ## Friction met
 
@@ -179,7 +181,7 @@ hand-over note to the session that started this work.
 | `main.cinch`, `tests/` | The test suite |
 | `compare.cinch`, `bench/`, `competitors/`, `profile.cinch` | The speed table and its profile |
 | `conformance/` | Descriptor sets and the runner's summary |
-| `infra/` | Shipping to the VM and running there (`run.py`, `conf.py`) |
+| `port.json`, `steps/` | What ships to the machine set aside for Cinch, and the steps run there |
 
 ## Licence
 

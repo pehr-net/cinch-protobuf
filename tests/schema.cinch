@@ -1,5 +1,5 @@
 -- | The schema loader on the conformance suite's own descriptor set
--- (gen/conformance.pb, which infra/run.py writes with protoc before each run).
+-- (gen/conformance.pb, which the steps write with protoc before each run).
 
 import data/array
 import data/bytes

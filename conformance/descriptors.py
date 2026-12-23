@@ -8,7 +8,7 @@
 - OUT_DIR/bench.pb: bench/*.proto, the messages the benches time.
 
 Each is a FileDescriptorSet with its imports (`--include_imports`): data a program loads at
-run time, never code. Run by infra/run.py before every build."""
+run time, never code. Run by every step that builds (steps/env.sh, descriptors)."""
 import pathlib
 import subprocess
 import sys

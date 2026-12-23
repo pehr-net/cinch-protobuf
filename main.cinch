@@ -1,6 +1,6 @@
 -- | The test suite: every test module's outcomes, one line per failure and a
 -- count. Exit 0 when every test passed, 1 otherwise. Run it on the VM with
--- `python3 infra/run.py`. cinch-flatbuffers' main.cinch, its pattern copied.
+-- `run.py test`. cinch-flatbuffers' main.cinch, its pattern copied.
 
 import data/core
 import data/list

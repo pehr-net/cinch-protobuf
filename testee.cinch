@@ -1,7 +1,7 @@
 -- | The testee protobuf's conformance runner drives (conformance/conformance.proto):
 -- it reads requests from stdin, each a little-endian `u32` length and a
 -- ConformanceRequest, and answers each on stdout the same way with a
--- ConformanceResponse, until stdin ends. Run by `python3 infra/run.py --conformance`.
+-- ConformanceResponse, until stdin ends. Run by `run.py conformance` (steps/conformance.sh).
 --
 -- Upstream (upstream.json): protocolbuffers/protobuf v37.1 at cd9ea386b,
 -- conformance/conformance.proto.

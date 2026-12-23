@@ -1,8 +1,8 @@
 -- | cinch-protobuf against the libraries it competes with, in one process: prost, the Rust
 -- runtime, and Google's Python runtime on upb, called the way a Rust or Python program calls
 -- this library, through cinch-bindings' `crates` and `pypi` routes (bench/routes.cinch).
--- Built on Stage 3 with both routes and routes/crates, and run by `python3 infra/run.py
--- --compare`. cinch-flatbuffers' compare.cinch, its pattern copied.
+-- Built on Stage 3 with both routes and routes/crates, and run by `run.py
+-- compare` (steps/compare.sh). cinch-flatbuffers' compare.cinch, its pattern copied.
 --
 -- Three cases on bench.Order (bench/bench.proto), the bytes prost encodes for the example
 -- order, each a call per library per round, timed around that one call by portbench's clocks

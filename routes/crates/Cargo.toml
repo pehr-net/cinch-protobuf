@@ -2,7 +2,7 @@
 # may call through `pypi` (cinch-bindings' project/README.md, "Calling Rust and Python").
 # Configuration only: the library is the route's fixed bridge, and cinch-project builds it with
 # the program's imports. `project` beside this repository's root, on the VM, is the route's own
-# sources (infra/run.py links it to cinch-project's tree, conf.ROUTE_PROJECT), as in
+# sources (cinch-bindings' project/, shipped as a source by port.json), as in
 # cinch-bindings, whose routes/crates/Cargo.toml this copies. Locked in Cargo.lock beside this.
 [package]
 name = "cinch-protobuf-routes"
