@@ -65,6 +65,7 @@ def main():
             {"opt": args.opt, "lto": args.lto, "driver": "cinch-project"}, implementations(), WARMUP,
             "the Cinch runtime's monotonic clock (cinch_clock_monotonic_ns) around one call",
             port_commit=args.port_commit,
+            upstreams=record.upstreams(HERE.parent / "upstream.json"),
             notes="decode: 20,000 reads of bench.Order (about 3 KB: 64 items, 128 packed codes, a "
                   "nested address), each summing the same fields. encode: the order decoded once, "
                   "then encoded 20,000 times; the answer sums the lengths and the last encoding's "

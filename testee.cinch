@@ -3,6 +3,9 @@
 -- ConformanceRequest, and answers each on stdout the same way with a
 -- ConformanceResponse, until stdin ends. Run by `python3 infra/run.py --conformance`.
 --
+-- Upstream (upstream.json): protocolbuffers/protobuf v37.1 at cd9ea386b,
+-- conformance/conformance.proto.
+--
 -- A binary request names its message type and carries its bytes: the testee
 -- decodes them against that type's description (gen/conformance.pb, loaded
 -- once) and answers with the message encoded again, or with a parse error. A

@@ -4,6 +4,9 @@
 -- reads descriptor sets this way, and a trusted reader reads a field without
 -- building the message.
 --
+-- Upstream (upstream.json): protocolbuffers/protocolbuffers.github.io at 7ebe57b81,
+-- content/programming-guides/encoding.md.
+--
 -- A message is a range `[start, lim)` of a buffer. Its fields are read in wire
 -- order through a cursor (protobuf/wire); a malformed range ends the scan, and
 -- each function says what it gives then.

@@ -1,6 +1,9 @@
 -- | A message as data: decoded from the wire against its description in a
 -- `Pool` (protobuf/schema), and encoded back.
 --
+-- Upstream (upstream.json): protocolbuffers/protocolbuffers.github.io at 7ebe57b81,
+-- content/programming-guides/encoding.md, content/programming-guides/field_presence.md.
+--
 -- A decoded message is the list of what its bytes held, in the order they
 -- came: each known field's value, and each field its description does not
 -- know (or knows with another wire type) kept as its exact bytes. Strings, bytes and unknown

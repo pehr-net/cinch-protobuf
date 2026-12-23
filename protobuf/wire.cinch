@@ -3,6 +3,9 @@
 -- encoding guide (protobuf.dev/programming-guides/encoding) and checked by
 -- protobuf's conformance suite (conformance/), not ported from one runtime.
 --
+-- Upstream (upstream.json): protocolbuffers/protocolbuffers.github.io at 7ebe57b81,
+-- content/programming-guides/encoding.md.
+--
 -- A read goes through a cursor: an 8-byte `Bytes` holding the position as a
 -- little-endian `I64`, updated in place, so a varint read allocates nothing and
 -- returns only its value. A read that finds the input malformed (it ends early,
