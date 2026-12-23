@@ -3,17 +3,20 @@
 -- C-ABI library this program links. Built on Stage 3 and run by
 -- `python3 infra/run.py --compare`. cinch-flatbuffers' compare.cinch, its pattern copied.
 --
--- Two workloads on bench.Order (bench/bench.proto), the bytes prost encodes for the example
+-- Three cases on bench.Order (bench/bench.proto), the bytes prost encodes for the example
 -- order, each a call per library per round, timed by the runtime's monotonic clock around
 -- that one call, so no library pays process start-up:
 --
---   read   read-passes reads of the order, each summing the answer bench/order describes.
---          This library reads twice: decoding into a message first (verified input, as prost
---          and upb read) and straight from the bytes (trusted input).
---   write  the order decoded once, then encoded write-count times, the lengths summed and
---          every byte of the last encoding added.
+--   decode/verified  read-passes reads of the order, each summing the answer bench/order
+--                    describes; this library decodes into a message first, checking all
+--                    decoding checks, as prost and upb do.
+--   decode/trusted   the same reads; this library reads straight from the bytes, checking
+--                    only bounds. prost and upb have no such read, so they run their
+--                    verified one again, in the same round.
+--   encode           the order decoded once, then encoded write-count times, the lengths
+--                    summed and every byte of the last encoding added.
 --
--- Prints one line per workload, library and round: workload, library, nanoseconds, answer.
+-- Prints one line per case, library and round: case, library, nanoseconds, answer.
 -- The rounds interleave the libraries, so a disturbance on the machine reaches all of them.
 -- CPython starts, imports the runtime and builds its class before the first round. The
 -- input is also written to gen/order.bin, for bench/profile.cinch.
@@ -42,7 +45,7 @@ foreign import ccall "cmp_upb_write" raw-upb-write: I64 -> I64 -> I64 -> [IO] I6
 
 -- | The rounds run: the first warms the caches and the libraries' code.
 rounds-wanted: Nat
-rounds-wanted = 8
+rounds-wanted = 21
 
 read-passes: I64
 read-passes = 20000
@@ -91,14 +94,14 @@ upb-write x = do
 
 one: Pool -> I64 -> String -> String -> Bytes -> [IO] I64
 one pool t workload name x =
-  if workload == "read" then
-    (if name == "cinch-verified" then read-decoded pool t x 0 (nat-of read-passes)
-      else if name == "cinch-trusted" then read-view x 0 (nat-of read-passes)
-      else if name == "prost" then prost-read x
-      else upb-read x)
-  else (if name == "cinch" then write-encoded pool t x (nat-of write-count)
+  if workload == "encode" then
+    (if name == "cinch-protobuf" then write-encoded pool t x (nat-of write-count)
       else if name == "prost" then prost-write x
       else upb-write x)
+  else (if name == "cinch-protobuf" then
+          (if workload == "decode/trusted" then read-view x 0 (nat-of read-passes) else read-decoded pool t x 0 (nat-of read-passes))
+      else if name == "prost" then prost-read x
+      else upb-read x)
 
 timed: Pool -> I64 -> String -> String -> Bytes -> [IO] Unit
 timed pool t workload name x = do
@@ -111,13 +114,15 @@ rounds: Pool -> I64 -> Nat -> Bytes -> [IO] Int
 rounds pool t k x =
   if k == 0 then 0
     else do
-      _ <- timed pool t "read" "cinch-verified" x
-      _ <- timed pool t "read" "cinch-trusted" x
-      _ <- timed pool t "read" "prost" x
-      _ <- timed pool t "read" "upb" x
-      _ <- timed pool t "write" "cinch" x
-      _ <- timed pool t "write" "prost" x
-      _ <- timed pool t "write" "upb" x
+      _ <- timed pool t "decode/verified" "cinch-protobuf" x
+      _ <- timed pool t "decode/verified" "prost" x
+      _ <- timed pool t "decode/verified" "upb" x
+      _ <- timed pool t "decode/trusted" "cinch-protobuf" x
+      _ <- timed pool t "decode/trusted" "prost" x
+      _ <- timed pool t "decode/trusted" "upb" x
+      _ <- timed pool t "encode" "cinch-protobuf" x
+      _ <- timed pool t "encode" "prost" x
+      _ <- timed pool t "encode" "upb" x
       rounds pool t (k - 1) x
 
 -- | The example order's bytes, as prost encodes them.
