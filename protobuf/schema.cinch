@@ -4,6 +4,9 @@
 -- names a message by its full name and every read and write goes through its
 -- description.
 --
+-- Upstream (upstream.json): protocolbuffers/protobuf v37.1 at cd9ea386b,
+-- src/google/protobuf/descriptor.proto.
+--
 -- A field keeps what the wire needs: its number and type, whether it repeats
 -- and is written packed, its message or enum, whether it is in a oneof, whether
 -- it has explicit presence, whether its strings are checked as UTF-8, whether
