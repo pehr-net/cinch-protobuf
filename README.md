@@ -44,13 +44,18 @@ its full report.
 
 ## Speed
 
-One process times every library on one clock and requires the same answer from each, so the
-bench is also a differential test (cinch-flatbuffers' README, "Working here", gives the
-pattern):
+One process times every library and requires the same answer from each, so the bench is also
+a differential test (cinch-flatbuffers' README, "Working here", gives the pattern). Each call
+is timed by portbench's clocks (wall, thread CPU and process CPU time,
+`competitors/src/clocks.rs`). A record follows private-runner's method `portbench/1` (its
+portbench/README.md, "Integrity"): 10 launches of the program, each of 21 rounds with one
+warm-up:
 
 ```
 python3 infra/run.py --compare
 ```
+
+`--launches N` and `--rounds N` make a shorter trial, whose record stays preliminary.
 
 The message is `bench.Order` (`bench/bench.proto`): 64 items of three tags each, one tag not
 ASCII, 128 packed signed codes (some negative, so ten-byte varints), a nested address, a

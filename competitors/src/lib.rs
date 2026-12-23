@@ -6,6 +6,9 @@
 //! The message is `bench.Order` (bench/bench.proto). Rust's side is the structs below, written
 //! as `prost-build` would write them, with prost's derive building the codec; no code generator
 //! runs.
+// The clocks compare.cinch reads around each call: wall, thread CPU, process CPU, the CPU.
+pub mod clocks;
+
 use prost::Message;
 
 #[derive(Clone, PartialEq, prost::Message)]

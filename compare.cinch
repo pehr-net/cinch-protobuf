@@ -1,12 +1,13 @@
 -- | cinch-protobuf against the libraries it competes with, in one process: prost, the Rust
 -- runtime, and Google's Python runtime on upb, called the way a Rust or Python program calls
 -- this library, through cinch-bindings' `crates` and `pypi` routes (bench/routes.cinch).
--- Built on Stage 3 with both routes and routes/crates, and run by `python3 infra/run.py --compare`. cinch-flatbuffers'
--- compare.cinch, its pattern copied.
+-- Built on Stage 3 with both routes and routes/crates, and run by `python3 infra/run.py
+-- --compare`. cinch-flatbuffers' compare.cinch, its pattern copied.
 --
 -- Three cases on bench.Order (bench/bench.proto), the bytes prost encodes for the example
--- order, each a call per library per round, timed by the runtime's monotonic clock around
--- that one call, so no library pays process start-up:
+-- order, each a call per library per round, timed around that one call by portbench's clocks
+-- (competitors/src/clocks.rs): the wall clock, the calling thread's CPU time and the whole process's CPU time, so a
+-- library that hands work to other threads shows it. No library pays process start-up:
 --
 --   decode/verified  read-passes reads of the order, each summing the answer bench/order
 --                    describes; this library decodes into a message first, checking all
@@ -17,8 +18,10 @@
 --   encode           the order decoded once, then encoded write-count times, the lengths
 --                    summed and every byte of the last encoding added.
 --
--- Prints one line per case, library and round: case, library, nanoseconds, answer.
--- The rounds interleave the libraries, so a disturbance on the machine reaches all of them.
+-- Prints one line per case, library and round: case, library, wall ns, thread CPU ns, process
+-- CPU ns, the CPU the call started and ended on, and the answer. The rounds interleave the
+-- libraries, so a disturbance on the machine reaches all of them. The rounds are 21, or
+-- PORTBENCH_ROUNDS from the environment; bench/compare.py launches the program 10 times.
 -- CPython starts and imports the runtime before the first round, when the route checks it
 -- is upb. The route builds upb's class inside each of its timed calls, a fraction of a
 -- millisecond, since Stage 3 refuses the binding that would keep it across calls
@@ -41,11 +44,17 @@ import protobuf/wire
 import tests/check (i64-text)
 
 
-foreign import ccall "cinch_clock_monotonic_ns" now-ns: [IO] I64
+-- portbench's clocks, from private-runner portbench/clocks.rs (competitors/src/clocks.rs),
+-- built into the route's bridge with competitors/.
+foreign import ccall "portbench_wall_ns" now-ns: [IO] I64
+foreign import ccall "portbench_thread_cpu_ns" thread-cpu-ns: [IO] I64
+foreign import ccall "portbench_process_cpu_ns" process-cpu-ns: [IO] I64
+foreign import ccall "portbench_cpu" cpu-now: [IO] I64
+foreign import ccall "portbench_rounds" rounds-from: I64 -> [IO] I64
 
 -- | The rounds run: the first warms the caches and the libraries' code.
-rounds-wanted: Nat
-rounds-wanted = 21
+rounds-default: I64
+rounds-default = 21
 
 read-passes: I64
 read-passes = 20000
@@ -81,12 +90,24 @@ one pool t set workload name x =
       else if name == "prost" then prost-read x read-passes
       else upb-run set x 0 read-passes)
 
+-- | `a b`: two words of an output line.
+sp: String -> String -> String
+sp a b = string-concat a (string-concat " " b)
+
+-- | One timed call. The CPU clocks are read outside the wall clock, so their own cost stays
+-- out of the wall time.
 timed: Pool -> I64 -> Bytes -> String -> String -> Bytes -> [IO] Unit
 timed pool t set workload name x = do
+  c0 <- cpu-now
+  p0 <- process-cpu-ns
+  h0 <- thread-cpu-ns
   t0 <- now-ns
   s <- one pool t set workload name x
   t1 <- now-ns
-  say (string-concat workload (string-concat " " (string-concat name (string-concat " " (string-concat (i64-text (wrapping-sub-i64 t1 t0)) (string-concat " " (i64-text s)))))))
+  h1 <- thread-cpu-ns
+  p1 <- process-cpu-ns
+  c1 <- cpu-now
+  say (sp workload (sp name (sp (i64-text (wrapping-sub-i64 t1 t0)) (sp (i64-text (wrapping-sub-i64 h1 h0)) (sp (i64-text (wrapping-sub-i64 p1 p0)) (sp (i64-text c0) (sp (i64-text c1) (i64-text s))))))))
 
 rounds: Pool -> I64 -> Bytes -> Nat -> Bytes -> [IO] Int
 rounds pool t set k x =
@@ -116,7 +137,8 @@ spill path b = do
 with-upb: Pool -> I64 -> Bytes -> Bytes -> [IO] Int
 with-upb pool t set x = do
   ready <- upb-ready ()
-  if ready then rounds pool t set rounds-wanted x else 3
+  k <- rounds-from rounds-default
+  if ready then rounds pool t set (nat-of k) x else 3
 
 main: [IO] Int
 main = do
