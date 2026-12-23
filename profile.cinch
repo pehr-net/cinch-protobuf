@@ -1,0 +1,37 @@
+-- | This library's two reads and its write on the bench's order, alone in a process, for a
+-- profiler: `read-passes` of each read and `write-count` encodes, of gen/order.bin, which
+-- compare.cinch writes. Exit 0 when the two reads agree.
+
+import bench/order
+import data/bytes
+import data/core
+import data/path (path-from-string)
+import data/result
+import effect/file
+import protobuf/schema
+import protobuf/wire
+
+slurp: String -> [IO] Bytes
+slurp path = do
+  opened <- file-open (path-from-string path)
+  case opened of
+    Err _ -> bytes-new 0
+    Ok f -> do
+      got <- file-read f 4194304
+      closed <- file-close f
+      case got of
+        Err _ -> bytes-new 0
+        Ok b -> b
+
+main: [IO] Int
+main = do
+  set <- slurp "gen/bench.pb"
+  x <- slurp "gen/order.bin"
+  case pool-load set of
+    None -> 2
+    Some pool -> do
+      let t = pool-message-named pool "bench.Order"
+      let a = read-decoded pool t x 0 200
+      let b = read-view x 0 200
+      let w = write-encoded pool t x 200
+      if eq-i64 a b && 0 < w then 0 else 1

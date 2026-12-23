@@ -1,0 +1,101 @@
+-- | The wire primitives: varints at their edges, zigzag, fixed widths, UTF-8.
+
+import data/bytes
+import data/core
+import data/list
+import data/option
+import data/string
+import protobuf/wire
+import tests/check
+
+export wire-tests
+
+-- | The varint in `xs` read whole: its value, and where the cursor ends (-1 failed).
+varint-of: List I64 -> I64
+varint-of xs = let b = bytes-of xs in let c = cursor-new 0 in read-varint b c (bytes-len-i64 b)
+
+varint-end: List I64 -> I64
+varint-end xs = let b = bytes-of xs in let c = cursor-new 0 in let _ = read-varint b c (bytes-len-i64 b) in cursor-at c
+
+-- | `v` written as a varint and read back.
+round-trip: I64 -> Option String
+round-trip v =
+  let n = varint-size v in
+  let b = bytes-new (nat-of n) in
+  let c = cursor-new 0 in
+  let _ = write-varint b c v in
+  let r = cursor-new 0 in
+  let got = read-varint b r n in
+  if eq-i64 got v && eq-i64 (cursor-at c) n && eq-i64 (cursor-at r) n then None
+    else Some (string-concat "round trip of " (i64-text v))
+
+t-one-byte: Unit -> Outcome
+t-one-byte _ = outcome "varint-one-byte"
+  (Cons (expect-i64 "1" (varint-of (Cons 1 Nil)) 1)
+  (Cons (expect-i64 "127" (varint-of (Cons 127 Nil)) 127) Nil))
+
+t-three-hundred: Unit -> Outcome
+t-three-hundred _ = outcome "varint-three-hundred"
+  (Cons (expect-i64 "value" (varint-of (Cons 172 (Cons 2 Nil))) 300)
+  (Cons (expect-i64 "end" (varint-end (Cons 172 (Cons 2 Nil))) 2) Nil))
+
+ten-bytes: Unit -> List I64
+ten-bytes _ = Cons 255 (Cons 255 (Cons 255 (Cons 255 (Cons 255 (Cons 255 (Cons 255 (Cons 255 (Cons 255 (Cons 1 Nil)))))))))
+
+t-minus-one: Unit -> Outcome
+t-minus-one _ = outcome "varint-minus-one"
+  (Cons (expect-i64 "value" (varint-of (ten-bytes ())) (-1))
+  (Cons (expect-i64 "end" (varint-end (ten-bytes ())) 10) Nil))
+
+t-eleven: Unit -> Outcome
+t-eleven _ = outcome "varint-eleven-bytes"
+  (Cons (expect-i64 "end" (varint-end (Cons 255 (ten-bytes ()))) (-1)) Nil)
+
+t-truncated: Unit -> Outcome
+t-truncated _ = outcome "varint-truncated"
+  (Cons (expect-i64 "end" (varint-end (Cons 128 Nil)) (-1)) Nil)
+
+t-round-trips: Unit -> Outcome
+t-round-trips _ = outcome "varint-round-trips"
+  (Cons (round-trip 0)
+  (Cons (round-trip 1)
+  (Cons (round-trip 300)
+  (Cons (round-trip (-1))
+  (Cons (round-trip 9223372036854775807)
+  (Cons (round-trip i64-min)
+  (Cons (round-trip 4294967296) Nil)))))))
+
+t-zigzag: Unit -> Outcome
+t-zigzag _ = outcome "zigzag"
+  (Cons (expect-i64 "0" (zigzag-decode 0) 0)
+  (Cons (expect-i64 "1" (zigzag-decode 1) (-1))
+  (Cons (expect-i64 "2" (zigzag-decode 2) 1)
+  (Cons (expect-i64 "max" (zigzag-decode (-1)) i64-min)
+  (Cons (expect-i64 "enc -1" (zigzag-encode (-1)) 1)
+  (Cons (expect-i64 "enc min" (zigzag-encode i64-min) (-1)) Nil))))))
+
+t-low32: Unit -> Outcome
+t-low32 _ = outcome "low32"
+  (Cons (expect-i64 "signed" (low32-signed 4294967295) (-1))
+  (Cons (expect-i64 "unsigned" (low32 (-1)) 4294967295) Nil))
+
+utf8-of: List I64 -> Bool
+utf8-of xs = let b = bytes-of xs in utf8-ok b 0 (bytes-len-i64 b)
+
+t-utf8: Unit -> Outcome
+t-utf8 _ = outcome "utf8"
+  (Cons (expect-true "ascii" (utf8-ok (string-to-bytes "hello") 0 5))
+  (Cons (expect-true "e-acute" (utf8-of (Cons 195 (Cons 169 Nil))))
+  (Cons (expect-true "four bytes" (utf8-of (Cons 240 (Cons 159 (Cons 152 (Cons 128 Nil))))))
+  (Cons (expect-true "lone continuation" (not (utf8-of (Cons 128 Nil))))
+  (Cons (expect-true "surrogate" (not (utf8-of (Cons 237 (Cons 160 (Cons 128 Nil))))))
+  (Cons (expect-true "overlong" (not (utf8-of (Cons 192 (Cons 128 Nil)))))
+  (Cons (expect-true "truncated" (not (utf8-of (Cons 226 (Cons 130 Nil))))) Nil)))))))
+
+wire-tests: Unit -> List Outcome
+wire-tests _ =
+  Cons (t-one-byte ()) (Cons (t-three-hundred ()) (Cons (t-minus-one ()) (Cons (t-eleven ()) (Cons (t-truncated ())
+  (Cons (t-round-trips ()) (Cons (t-zigzag ()) (Cons (t-low32 ()) (Cons (t-utf8 ()) Nil))))))))
+
+i64-min: I64
+i64-min = wrapping-sub-i64 (-9223372036854775807) 1

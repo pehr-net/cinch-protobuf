@@ -1,0 +1,21 @@
+# Cinch build output, should a run's tree ever be copied back: interfaces, packed archives,
+# LLVM IR, executables. Descriptor sets protoc writes on the VM (gen/).
+build/
+gen/
+*.ll
+/main
+
+# Rust build output of competitors/, should one ever be made here (it is built on the VM only).
+/competitors/target/
+
+# Editor litter (vim swap files of every letter, not only .swp, and backups). Not caught:
+# other editors' lock files.
+.*.sw?
+*~
+
+# A run's leavings (scratch/README.md says what goes here).
+/scratch/*
+!/scratch/README.md
+
+# Python caches of infra/'s and conformance/'s scripts.
+__pycache__/

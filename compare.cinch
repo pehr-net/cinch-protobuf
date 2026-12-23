@@ -1,0 +1,158 @@
+-- | cinch-protobuf against the libraries it competes with, in one process: prost, the Rust
+-- runtime, and Google's Python runtime on upb, through CPython embedded by `competitors/`, a
+-- C-ABI library this program links. Built on Stage 3 and run by
+-- `python3 infra/run.py --compare`. cinch-flatbuffers' compare.cinch, its pattern copied.
+--
+-- Two workloads on bench.Order (bench/bench.proto), the bytes prost encodes for the example
+-- order, each a call per library per round, timed by the runtime's monotonic clock around
+-- that one call, so no library pays process start-up:
+--
+--   read   read-passes reads of the order, each summing the answer bench/order describes.
+--          This library reads twice: decoding into a message first (verified input, as prost
+--          and upb read) and straight from the bytes (trusted input).
+--   write  the order decoded once, then encoded write-count times, the lengths summed and
+--          every byte of the last encoding added.
+--
+-- Prints one line per workload, library and round: workload, library, nanoseconds, answer.
+-- The rounds interleave the libraries, so a disturbance on the machine reaches all of them.
+-- CPython starts, imports the runtime and builds its class before the first round. The
+-- input is also written to gen/order.bin, for bench/profile.cinch.
+--
+-- Exit status: 0 done; 2 the descriptor set or the input is missing; 3 the Python runtime
+-- could not be started. A library that fails prints its answer as the most negative I64.
+
+import bench/order
+import data/bytes
+import data/core
+import data/path (path-from-string)
+import data/result
+import data/string
+import effect/file
+import protobuf/schema
+import protobuf/wire
+import tests/check (i64-text)
+
+foreign import ccall "cinch_clock_monotonic_ns" now-ns: [IO] I64
+foreign import ccall "cmp_bench_input" raw-input: I64 -> I64 -> [IO] I64
+foreign import ccall "cmp_prost_read" raw-prost-read: I64 -> I64 -> I64 -> [IO] I64
+foreign import ccall "cmp_prost_write" raw-prost-write: I64 -> I64 -> I64 -> [IO] I64
+foreign import ccall "cmp_python_start" raw-python-start: I64 -> I64 -> [IO] I64
+foreign import ccall "cmp_upb_read" raw-upb-read: I64 -> I64 -> I64 -> [IO] I64
+foreign import ccall "cmp_upb_write" raw-upb-write: I64 -> I64 -> I64 -> [IO] I64
+
+-- | The rounds run: the first warms the caches and the libraries' code.
+rounds-wanted: Nat
+rounds-wanted = 8
+
+read-passes: I64
+read-passes = 20000
+
+write-count: I64
+write-count = 20000
+
+say: String -> [IO] Unit
+say s = ioWrite (string-to-bytes (string-concat s "\n"))
+
+-- | The whole of the file at `path` (under 4 MiB), or no bytes.
+slurp: String -> [IO] Bytes
+slurp path = do
+  opened <- file-open (path-from-string path)
+  case opened of
+    Err _ -> bytes-new 0
+    Ok f -> do
+      got <- file-read f 4194304
+      closed <- file-close f
+      case got of
+        Err _ -> bytes-new 0
+        Ok b -> b
+
+-- | The Rust and Python sides of each workload. One function per foreign import: Stage 3 calls
+-- one only where it is named, with every argument. The buffer's length is read after the
+-- call, so the bytes outlive it.
+prost-read: Bytes -> [IO] I64
+prost-read x = do
+  r <- raw-prost-read (bytes-data x) (bytes-len-i64 x) read-passes
+  if 0 <= bytes-len-i64 x then r else failed
+
+prost-write: Bytes -> [IO] I64
+prost-write x = do
+  r <- raw-prost-write (bytes-data x) (bytes-len-i64 x) write-count
+  if 0 <= bytes-len-i64 x then r else failed
+
+upb-read: Bytes -> [IO] I64
+upb-read x = do
+  r <- raw-upb-read (bytes-data x) (bytes-len-i64 x) read-passes
+  if 0 <= bytes-len-i64 x then r else failed
+
+upb-write: Bytes -> [IO] I64
+upb-write x = do
+  r <- raw-upb-write (bytes-data x) (bytes-len-i64 x) write-count
+  if 0 <= bytes-len-i64 x then r else failed
+
+one: Pool -> I64 -> String -> String -> Bytes -> [IO] I64
+one pool t workload name x =
+  if workload == "read" then
+    (if name == "cinch-verified" then read-decoded pool t x 0 (nat-of read-passes)
+      else if name == "cinch-trusted" then read-view x 0 (nat-of read-passes)
+      else if name == "prost" then prost-read x
+      else upb-read x)
+  else (if name == "cinch" then write-encoded pool t x (nat-of write-count)
+      else if name == "prost" then prost-write x
+      else upb-write x)
+
+timed: Pool -> I64 -> String -> String -> Bytes -> [IO] Unit
+timed pool t workload name x = do
+  t0 <- now-ns
+  s <- one pool t workload name x
+  t1 <- now-ns
+  say (string-concat workload (string-concat " " (string-concat name (string-concat " " (string-concat (i64-text (wrapping-sub-i64 t1 t0)) (string-concat " " (i64-text s)))))))
+
+rounds: Pool -> I64 -> Nat -> Bytes -> [IO] Int
+rounds pool t k x =
+  if k == 0 then 0
+    else do
+      _ <- timed pool t "read" "cinch-verified" x
+      _ <- timed pool t "read" "cinch-trusted" x
+      _ <- timed pool t "read" "prost" x
+      _ <- timed pool t "read" "upb" x
+      _ <- timed pool t "write" "cinch" x
+      _ <- timed pool t "write" "prost" x
+      _ <- timed pool t "write" "upb" x
+      rounds pool t (k - 1) x
+
+-- | The example order's bytes, as prost encodes them.
+bench-input: Unit -> [IO] Bytes
+bench-input _ = do
+  let room = bytes-new 65536
+  n <- raw-input (bytes-data room) 65536
+  if n < 0 || 65536 < n then bytes-new 0
+    else do
+      let out = bytes-new (nat-of n)
+      let _ = copy-bytes out 0 room 0 n
+      out
+
+-- | `b` written to `path`, replacing it.
+spill: String -> Bytes -> [IO] Unit
+spill path b = do
+  opened <- file-open-flags (path-from-string path) (bit-or-i64 open-flag-write (bit-or-i64 open-flag-create open-flag-truncate)) 420
+  case opened of
+    Err _ -> ()
+    Ok f -> do
+      wrote <- file-write f b
+      closed <- file-close f
+      ()
+
+main: [IO] Int
+main = do
+  set <- slurp "gen/bench.pb"
+  x <- bench-input ()
+  _ <- spill "gen/order.bin" x
+  case pool-load set of
+    None -> 2
+    Some pool -> do
+      let t = pool-message-named pool "bench.Order"
+      let path = string-to-bytes "gen/bench.pb"
+      started <- raw-python-start (bytes-data path) (bytes-len-i64 path)
+      if t < 0 || eq-i64 (bytes-len-i64 x) 0 then 2
+        else if eq-i64 started 0 then rounds pool t rounds-wanted x
+        else 3

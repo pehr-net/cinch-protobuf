@@ -1,0 +1,10 @@
+cinch-protobuf
+Copyright 2026 Pehr Anderson
+
+Licensed under the Apache License, Version 2.0; see LICENSE.
+
+An implementation of the Protocol Buffers binary wire format (protocolbuffers/protobuf,
+BSD-3-Clause, copyright Google Inc.) in Cinch, written in deference to its authors. No
+protobuf source is vendored: the conformance suite's protos and runner are fetched and
+built on the test VM. Not affiliated with or endorsed by Google, the Protocol Buffers
+project or the Cinch project.

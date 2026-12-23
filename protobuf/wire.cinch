@@ -1,0 +1,273 @@
+-- | The protobuf binary wire format's primitives: varints, zigzag, fixed 32 and
+-- 64 bit values, tags, and UTF-8 checking over a range. Written from the
+-- encoding guide (protobuf.dev/programming-guides/encoding) and checked by
+-- protobuf's conformance suite (conformance/), not ported from one runtime.
+--
+-- A read goes through a cursor: an 8-byte `Bytes` holding the position as a
+-- little-endian `I64`, updated in place, so a varint read allocates nothing and
+-- returns only its value. A read that finds the input malformed (it ends early,
+-- a varint runs past ten bytes) sets the cursor to -1, and every later read
+-- through that cursor gives 0 and leaves it there. A write goes through a
+-- cursor the same way, into a buffer sized for it in advance.
+--
+-- Positions are `I64` byte indexes; every load is bounded by a branch, and a
+-- load outside the buffer gives 0. The UTF-8 check is our own because the
+-- standard library's (`utf8-valid`, data/bytes/utf8) takes a whole buffer and
+-- this one checks a field's range in place.
+
+import data/bool
+import data/bytes
+import data/core
+import data/machine
+import data/nat
+
+export nat-of, load-u8, load-le32, load-le64, store-u8, store-le32, store-le64, copy-bytes
+export cursor-new, cursor-at, cursor-set, cursor-ok, cursor-fail
+export read-varint, read-fixed32, read-fixed64, skip-bytes
+export varint-size, write-varint, write-fixed32, write-fixed64, write-range, write-tag, tag-size
+export zigzag-decode, zigzag-encode, low32-signed, low32
+export utf8-ok
+
+-- Byte access ---------------------------------------------------------------
+-- cinch-flatbuffers' flatbuffers/build (load-u8, load-u32, store-le32,
+-- store-le64, copy-bytes, nat-of), copied with the u32 load renamed.
+
+-- | `x` as a `Nat`; a negative `x` is 0.
+nat-of: I64 -> Nat
+nat-of x = if 0 <= x then nat-from-i64 x else 0
+
+load-u8: Bytes -> I64 -> I64
+load-u8 b i = if 0 <= i && i < bytes-len-i64 b then u8-to-i64 (bytes-get-u8-at b i) else 0
+
+-- | The `u32` at `i`, little-endian (0 outside `b`).
+load-le32: Bytes -> I64 -> I64
+load-le32 b i =
+  let n = bytes-len-i64 b in
+  if 0 <= i && i <= wrapping-sub-i64 n 4 then u32-to-i64 (bytes-load-le32-at b i) else 0
+
+-- | The 8 bytes at `i`, little-endian, as an `I64` with the same bits (0 outside `b`).
+load-le64: Bytes -> I64 -> I64
+load-le64 b i = bit-or-i64 (load-le32 b i) (wrapping-shl-i64 (load-le32 b (wrapping-add-i64 i 4)) (wrapping-i64-to-u32 32))
+
+store-u8: Bytes -> I64 -> I64 -> Unit
+store-u8 b i v = if 0 <= i && i < bytes-len-i64 b then bytes-set-u8-at b i (wrapping-i64-to-u8 v) else ()
+
+store-le32: Bytes -> I64 -> I64 -> Unit
+store-le32 b j v =
+  let n = bytes-len b in
+  if 0 <= j && 4 <= n then
+      let lim-n = n - 4 in
+      let lim = nat-to-i64 lim-n in
+      if j <= lim then bytes-store-le32-at b j (wrapping-i64-to-u32 v) else ()
+    else ()
+
+store-le64: Bytes -> I64 -> I64 -> Unit
+store-le64 b j v =
+  let n = bytes-len b in
+  if 0 <= j && 8 <= n then
+      let lim-n = n - 8 in
+      let lim = nat-to-i64 lim-n in
+      if j <= lim then bytes-store-le64-at b j (wrapping-i64-to-u64 v) else ()
+    else ()
+
+-- | Copy `n` bytes of `src` from `si` to `dst` at `di`; nothing when either
+-- range falls outside its buffer.
+copy-bytes: Bytes -> I64 -> Bytes -> I64 -> I64 -> Unit
+copy-bytes dst di src si n =
+  if 0 <= di && 0 <= si && 0 <= n then
+      let dn = nat-from-i64 di in
+      let sn = nat-from-i64 si in
+      let nn = nat-from-i64 n in
+      if dn + nn <= bytes-len dst && sn + nn <= bytes-len src then bytes-copy-range dst src dn sn nn else ()
+    else ()
+
+-- The cursor ------------------------------------------------------------------
+
+-- | A cursor at `p`.
+cursor-new: I64 -> Bytes
+cursor-new p =
+  let c = bytes-new 8 in
+  let _ = store-le64 c 0 p in
+  c
+
+cursor-at: Bytes -> I64
+cursor-at c = load-le64 c 0
+
+cursor-set: Bytes -> I64 -> Unit
+cursor-set c p = store-le64 c 0 p
+
+-- | Whether nothing read through the cursor has failed.
+cursor-ok: Bytes -> Bool
+cursor-ok c = 0 <= cursor-at c
+
+-- | Mark the input malformed; gives 0, the value every failed read gives.
+cursor-fail: Bytes -> I64
+cursor-fail c = let _ = cursor-set c (-1) in 0
+
+-- Reading ---------------------------------------------------------------------
+
+-- | The varint at the cursor, no further than `lim`, as its low 64 bits; the
+-- cursor moves past it. A varint longer than ten bytes, or one that reaches
+-- `lim`, fails the cursor.
+read-varint: Bytes -> Bytes -> I64 -> I64
+read-varint b c lim =
+  let p = cursor-at c in
+  if 0 <= p && p < lim then
+      let x = load-u8 b p in
+      if x < 128 then let _ = cursor-set c (wrapping-add-i64 p 1) in x
+        else varint-rest b c lim (wrapping-add-i64 p 1) (bit-and-i64 x 127) 7 9
+    else cursor-fail c
+
+-- | The rest of a varint after its first byte: `acc` holds the bits so far,
+-- `shift` where the next seven go, `k` the bytes still allowed.
+#[decreases(k)]
+varint-rest: Bytes -> Bytes -> I64 -> I64 -> I64 -> I64 -> Nat -> I64
+varint-rest b c lim p acc shift k =
+  if k == 0 then cursor-fail c
+    else if 0 <= p && p < lim then
+      let x = load-u8 b p in
+      let acc2 = bit-or-i64 acc (wrapping-shl-i64 (bit-and-i64 x 127) (wrapping-i64-to-u32 shift)) in
+      if x < 128 then let _ = cursor-set c (wrapping-add-i64 p 1) in acc2
+        else varint-rest b c lim (wrapping-add-i64 p 1) acc2 (wrapping-add-i64 shift 7) (k - 1)
+    else cursor-fail c
+
+-- | The four bytes at the cursor, as an unsigned value.
+read-fixed32: Bytes -> Bytes -> I64 -> I64
+read-fixed32 b c lim =
+  let p = cursor-at c in
+  if 0 <= p && wrapping-add-i64 p 4 <= lim then let _ = cursor-set c (wrapping-add-i64 p 4) in load-le32 b p
+    else cursor-fail c
+
+-- | The eight bytes at the cursor, as an `I64` with their bits.
+read-fixed64: Bytes -> Bytes -> I64 -> I64
+read-fixed64 b c lim =
+  let p = cursor-at c in
+  if 0 <= p && wrapping-add-i64 p 8 <= lim then let _ = cursor-set c (wrapping-add-i64 p 8) in load-le64 b p
+    else cursor-fail c
+
+-- | Move the cursor `n` bytes on, failing it when that passes `lim` or `n` is negative.
+skip-bytes: Bytes -> I64 -> I64 -> Unit
+skip-bytes c n lim =
+  let p = cursor-at c in
+  if 0 <= p && 0 <= n && n <= wrapping-sub-i64 lim p then cursor-set c (wrapping-add-i64 p n)
+    else let _ = cursor-fail c in ()
+
+-- Integer forms ----------------------------------------------------------------
+
+-- | A zigzag-encoded value decoded: 0, -1, 1, -2, ... from 0, 1, 2, 3, ...
+zigzag-decode: I64 -> I64
+zigzag-decode v = bit-xor-i64 (shr-logical v 1) (wrapping-sub-i64 0 (bit-and-i64 v 1))
+
+-- | `v` zigzag-encoded, 64 bits wide (a 32-bit value sign-extended first encodes the same).
+zigzag-encode: I64 -> I64
+zigzag-encode v = bit-xor-i64 (wrapping-shl-i64 v (wrapping-i64-to-u32 1)) (wrapping-shr-i64 v (wrapping-i64-to-u32 63))
+
+-- | `v` shifted right `k` bits, zero-filling (0 < k < 64).
+shr-logical: I64 -> I64 -> I64
+shr-logical v k =
+  let mask = wrapping-sub-i64 (wrapping-shl-i64 1 (wrapping-i64-to-u32 (wrapping-sub-i64 64 k))) 1 in
+  bit-and-i64 (wrapping-shr-i64 v (wrapping-i64-to-u32 k)) mask
+
+-- | The low 32 bits of `v`, sign-extended: an `int32`, `sint32` or `enum` value.
+low32-signed: I64 -> I64
+low32-signed v = wrapping-shr-i64 (wrapping-shl-i64 v (wrapping-i64-to-u32 32)) (wrapping-i64-to-u32 32)
+
+-- | The low 32 bits of `v`, unsigned: a `uint32` or `fixed32` value.
+low32: I64 -> I64
+low32 v = bit-and-i64 v 4294967295
+
+-- Writing ---------------------------------------------------------------------
+
+-- | The bytes `v` takes as a varint (all 64 bits, so a negative value takes ten).
+varint-size: I64 -> I64
+varint-size v =
+  if v < 0 then 10
+    else if v < 128 then 1
+    else if v < 16384 then 2
+    else if v < 2097152 then 3
+    else if v < 268435456 then 4
+    else if v < 34359738368 then 5
+    else if v < 4398046511104 then 6
+    else if v < 562949953421312 then 7
+    else if v < 72057594037927936 then 8
+    else 9
+
+-- | Write `v` as a varint at the cursor and move it on.
+write-varint: Bytes -> Bytes -> I64 -> Unit
+write-varint b c v = varint-out b c (cursor-at c) v 10
+
+#[decreases(k)]
+varint-out: Bytes -> Bytes -> I64 -> I64 -> Nat -> Unit
+varint-out b c p v k =
+  if k == 0 then cursor-set c p
+    else if 0 <= v && v < 128 then
+      let _ = store-u8 b p v in
+      cursor-set c (wrapping-add-i64 p 1)
+    else
+      let _ = store-u8 b p (bit-or-i64 (bit-and-i64 v 127) 128) in
+      varint-out b c (wrapping-add-i64 p 1) (shr-logical v 7) (k - 1)
+
+write-fixed32: Bytes -> Bytes -> I64 -> Unit
+write-fixed32 b c v =
+  let p = cursor-at c in
+  let _ = store-le32 b p v in
+  cursor-set c (wrapping-add-i64 p 4)
+
+write-fixed64: Bytes -> Bytes -> I64 -> Unit
+write-fixed64 b c v =
+  let p = cursor-at c in
+  let _ = store-le64 b p v in
+  cursor-set c (wrapping-add-i64 p 8)
+
+-- | Write `n` bytes of `src` from `from` at the cursor and move it on.
+write-range: Bytes -> Bytes -> Bytes -> I64 -> I64 -> Unit
+write-range b c src from n =
+  let p = cursor-at c in
+  let _ = copy-bytes b p src from n in
+  cursor-set c (wrapping-add-i64 p n)
+
+-- | Write the tag of field `num` with wire type `wt`.
+write-tag: Bytes -> Bytes -> I64 -> I64 -> Unit
+write-tag b c num wt = write-varint b c (bit-or-i64 (wrapping-shl-i64 num (wrapping-i64-to-u32 3)) wt)
+
+tag-size: I64 -> I64
+tag-size num = varint-size (wrapping-shl-i64 num (wrapping-i64-to-u32 3))
+
+-- UTF-8 -----------------------------------------------------------------------
+
+-- | Whether the `n` bytes of `b` from `p` are well-formed UTF-8: shortest forms
+-- only, no surrogates, nothing above U+10FFFF (the Unicode standard's table 3-7).
+utf8-ok: Bytes -> I64 -> I64 -> Bool
+utf8-ok b p n = utf8-from b p (wrapping-add-i64 p n) (nat-of (wrapping-add-i64 n 1))
+
+#[decreases(k)]
+utf8-from: Bytes -> I64 -> I64 -> Nat -> Bool
+utf8-from b p end k =
+  if k == 0 then False
+    else if end <= p then True
+    else
+      let x = load-u8 b p in
+      if x < 128 then utf8-from b (wrapping-add-i64 p 1) end (k - 1)
+        else
+          let w = utf8-width b p end x in
+          if w == 0 then False else utf8-from b (wrapping-add-i64 p w) end (k - 1)
+
+-- | The length of the multi-byte sequence led by `x` at `p`, or 0 when it is malformed.
+utf8-width: Bytes -> I64 -> I64 -> I64 -> I64
+utf8-width b p end x =
+  let y = load-u8 b (wrapping-add-i64 p 1) in
+  let z = load-u8 b (wrapping-add-i64 p 2) in
+  let w = load-u8 b (wrapping-add-i64 p 3) in
+  let room = wrapping-sub-i64 end p in
+  if 194 <= x && x <= 223 then (if 2 <= room && cont y then 2 else 0)
+    else if x == 224 then (if 3 <= room && 160 <= y && y <= 191 && cont z then 3 else 0)
+    else if 225 <= x && x <= 236 then (if 3 <= room && cont y && cont z then 3 else 0)
+    else if x == 237 then (if 3 <= room && 128 <= y && y <= 159 && cont z then 3 else 0)
+    else if 238 <= x && x <= 239 then (if 3 <= room && cont y && cont z then 3 else 0)
+    else if x == 240 then (if 4 <= room && 144 <= y && y <= 191 && cont z && cont w then 4 else 0)
+    else if 241 <= x && x <= 243 then (if 4 <= room && cont y && cont z && cont w then 4 else 0)
+    else if x == 244 then (if 4 <= room && 128 <= y && y <= 143 && cont z && cont w then 4 else 0)
+    else 0
+
+cont: I64 -> Bool
+cont y = 128 <= y && y <= 191

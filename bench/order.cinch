@@ -1,0 +1,158 @@
+-- | The bench's workloads on bench.Order (bench/bench.proto), as this library runs them.
+-- The answer a read sums is the one competitors/src/lib.rs's `answer` sums: the id, the
+-- customer's length in bytes, every item's quantity and tag count, the codes' count and sum,
+-- the paid flag and the city's length in bytes.
+--
+-- Two reads: `read-decoded` decodes the bytes into a message, checking everything decoding
+-- checks (UTF-8 included), then reads the answer from it: a read of verified input, as prost
+-- and upb read. `read-view` reads the answer straight from the bytes with protobuf/view,
+-- building nothing and checking only that each load is in bounds: a read of input already
+-- trusted.
+
+import data/bytes
+import data/core
+import data/list
+import data/nat
+import data/option
+import protobuf/message
+import protobuf/schema
+import protobuf/view
+import protobuf/wire
+
+export read-decoded, read-view, write-encoded, failed
+
+failed: I64
+failed = wrapping-sub-i64 (-9223372036854775807) 1
+
+-- Through a decoded message ----------------------------------------------------
+
+int-of: Option Val -> I64
+int-of v = case v of
+  Some x -> (case x of
+    VInt i -> i
+    VSpan _ _ n -> n
+    VMsg _ -> 0
+    VRaw _ _ _ -> 0)
+  None -> 0
+
+-- | The answer from the decoded order `o`, its description `m`.
+answer-of: Pool -> Message -> Msg -> I64
+answer-of pool m o =
+  let fi = \num -> field-by-num m num in
+  let items = field-values o (fi 3) in
+  let codes = field-values o (fi 4) in
+  let base = wrapping-add-i64 (int-of (field-last o (fi 1))) (int-of (field-last o (fi 2))) in
+  let with-items = foldl (\acc v -> wrapping-add-i64 acc (item-of pool v)) base items in
+  let with-codes = foldl (\acc v -> wrapping-add-i64 (wrapping-add-i64 acc 1) (int-of (Some v))) with-items codes in
+  wrapping-add-i64 (wrapping-add-i64 with-codes (int-of (field-last o (fi 6)))) (city-of pool (field-last o (fi 7)))
+
+city-of: Pool -> Option Val -> I64
+city-of pool v = case v of
+  Some x -> (case x of
+    VMsg a -> address-city pool a
+    VInt _ -> 0
+    VSpan _ _ _ -> 0
+    VRaw _ _ _ -> 0)
+  None -> 0
+
+item-of: Pool -> Val -> I64
+item-of pool v = case v of
+  VMsg it -> item-answer pool it
+  VInt _ -> 0
+  VSpan _ _ _ -> 0
+  VRaw _ _ _ -> 0
+
+item-answer: Pool -> Msg -> I64
+item-answer pool it = case pool-message pool it.mtype of
+  None -> 0
+  Some m -> wrapping-add-i64 (int-of (field-last it (field-by-num m 2))) (count-of (field-values it (field-by-num m 4)) 0)
+
+address-city: Pool -> Msg -> I64
+address-city pool a = case pool-message pool a.mtype of
+  None -> 0
+  Some m -> int-of (field-last a (field-by-num m 2))
+
+-- | `passes` decodes of the order in `b`, each read, summed; `failed` when one fails.
+#[decreases(k)]
+read-decoded: Pool -> I64 -> Bytes -> I64 -> Nat -> I64
+read-decoded pool t b acc k = if k == 0 then acc else
+  case pool-message pool t of
+    None -> failed
+    Some m -> case decode pool t b 0 (bytes-len-i64 b) of
+      None -> failed
+      Some o -> read-decoded pool t b (wrapping-add-i64 acc (answer-of pool m o)) (k - 1)
+
+-- Straight from the bytes --------------------------------------------------------
+
+count-of: forall a. List a -> I64 -> I64
+count-of xs acc = case xs of
+  Nil -> acc
+  Cons _ rest -> count-of rest (wrapping-add-i64 acc 1)
+
+span-end: Span -> I64
+span-end s = wrapping-add-i64 s.sstart s.slen
+
+last-len: List Span -> I64
+last-len xs = case xs of
+  Nil -> 0
+  Cons x rest -> case rest of
+    Nil -> x.slen
+    Cons _ _ -> last-len rest
+
+-- | The count and the sum of the int32 varints in the packed runs `runs`, added to `acc`.
+codes-in: Bytes -> List Span -> I64 -> I64
+codes-in b runs acc = case runs of
+  Nil -> acc
+  Cons r rest -> codes-in b rest (varints-sum b (cursor-new r.sstart) (span-end r) acc (nat-of (wrapping-add-i64 r.slen 1)))
+
+#[decreases(k)]
+varints-sum: Bytes -> Bytes -> I64 -> I64 -> Nat -> I64
+varints-sum b c end acc k =
+  if k == 0 || end <= cursor-at c then acc
+    else
+      let v = low32-signed (read-varint b c end) in
+      varints-sum b c end (wrapping-add-i64 (wrapping-add-i64 acc 1) v) (k - 1)
+
+items-in: Bytes -> List Span -> I64 -> I64
+items-in b items acc = case items of
+  Nil -> acc
+  Cons s rest ->
+    let e = span-end s in
+    items-in b rest (wrapping-add-i64 acc (wrapping-add-i64 (low32-signed (field-varint b s.sstart e 2 0)) (count-of (field-spans b s.sstart e 4) 0)))
+
+view-answer: Bytes -> I64
+view-answer b =
+  let n = bytes-len-i64 b in
+  let base = wrapping-add-i64 (field-varint b 0 n 1 0) (last-len (field-spans b 0 n 2)) in
+  let with-items = items-in b (field-spans b 0 n 3) base in
+  let with-codes = codes-in b (field-spans b 0 n 4) with-items in
+  wrapping-add-i64 (wrapping-add-i64 with-codes (field-varint b 0 n 6 0)) (view-city b (field-spans b 0 n 7))
+
+view-city: Bytes -> List Span -> I64
+view-city b xs = case xs of
+  Nil -> 0
+  Cons a _ -> last-len (field-spans b a.sstart (span-end a) 2)
+
+-- | `passes` reads of the order in `b` straight from its bytes, summed.
+#[decreases(k)]
+read-view: Bytes -> I64 -> Nat -> I64
+read-view b acc k = if k == 0 then acc else read-view b (wrapping-add-i64 acc (view-answer b)) (k - 1)
+
+-- Writing -----------------------------------------------------------------------
+
+-- | The order in `b` decoded once, then encoded `count` times, the lengths summed, and
+-- every byte of the last encoding added.
+write-encoded: Pool -> I64 -> Bytes -> Nat -> I64
+write-encoded pool t b count = case decode pool t b 0 (bytes-len-i64 b) of
+  None -> failed
+  Some o -> encodes pool o 0 (bytes-new 0) count
+
+#[decreases(k)]
+encodes: Pool -> Msg -> I64 -> Bytes -> Nat -> I64
+encodes pool o acc last k =
+  if k == 0 then byte-sum last 0 acc (nat-of (bytes-len-i64 last))
+    else let out = encode pool o in encodes pool o (wrapping-add-i64 acc (bytes-len-i64 out)) out (k - 1)
+
+#[decreases(k)]
+byte-sum: Bytes -> I64 -> I64 -> Nat -> I64
+byte-sum b i acc k = if k == 0 then acc else byte-sum b (wrapping-add-i64 i 1) (wrapping-add-i64 acc (load-u8 b i)) (k - 1)

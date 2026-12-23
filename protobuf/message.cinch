@@ -1,0 +1,499 @@
+-- | A message as data: decoded from the wire against its description in a
+-- `Pool` (protobuf/schema), and encoded back.
+--
+-- A decoded message is the list of what its bytes held, in the order they
+-- came: each known field's value, and each field its description does not
+-- know (or knows with another wire type) kept as its exact bytes. Strings, bytes and unknown
+-- fields are spans of the input, not copies, so a message holds its input
+-- alive. The wire's rules are applied when a value is read or the message is
+-- encoded, not while decoding: a singular field's last value wins, a singular
+-- message's occurrences merge, a oneof keeps its last member, a repeated
+-- field keeps every value in order, packed or not. Merging two messages of
+-- one type is putting one's list after the other's.
+--
+-- Decoding checks what the wire requires: tags, lengths and varints that end
+-- in the input, groups that close with their own number, UTF-8 in fields
+-- whose features ask for it, nesting no deeper than protobuf's limit of 100.
+-- A closed enum's undeclared number goes to the unknown fields, as protobuf
+-- requires. Encoding writes known fields in number order, then the unknown
+-- ones in the order they came; repeated scalars packed where the field says
+-- so; a field with implicit presence only when it is not its default.
+
+import data/array
+import data/bool
+import data/bytes
+import data/core
+import data/list
+import data/nat
+import data/option
+import protobuf/schema
+import protobuf/view
+import protobuf/wire
+
+export Val (..), Hit (..), Msg (..)
+export decode, encode, msg-merge, field-values, field-last, msg-empty
+
+-- | A value: every integer, boolean, enum, float and double as its 64 bits
+-- (`sint` already unzigzagged, 32-bit kinds sign- or zero-extended, floats by
+-- their bits); a string or bytes as a span of the buffer holding it; a message
+-- or group; or an unknown field's whole encoding, tag included.
+data Val
+  | VInt I64
+  | VSpan Bytes I64 I64
+  | VMsg Msg
+  | VRaw Bytes I64 I64
+
+-- | One value of the field at position `hidx` of its message, or an unknown
+-- field (`hidx` -1, a `VRaw`).
+data Hit = { hidx: I64, hval: Val }
+
+-- | A message of the pool's type `mtype`: what it holds, in the order it came.
+data Msg = { mtype: I64, mhits: List Hit }
+
+msg-empty: I64 -> Msg
+msg-empty t = Msg { mtype = t, mhits = Nil }
+
+-- | `later` merged over `earlier`, as parsing their bytes one after the other would.
+msg-merge: Msg -> Msg -> Msg
+msg-merge earlier later = Msg { mtype = earlier.mtype, mhits = append-list earlier.mhits later.mhits }
+
+-- Decoding ----------------------------------------------------------------------
+
+-- | The message of type `t` in the `n` bytes of `b` from `start`, or `None`
+-- when they are not one.
+decode: Pool -> I64 -> Bytes -> I64 -> I64 -> Option Msg
+decode pool t b start n =
+  case pool-message pool t of
+    None -> None
+    Some m ->
+      let lim = wrapping-add-i64 start n in
+      let c = cursor-new start in
+      let hits = parse pool m b c lim (-1) max-depth (fuel c lim) Nil in
+      if cursor-ok c && eq-i64 (cursor-at c) lim then Some (Msg { mtype = t, mhits = reverse hits }) else None
+
+-- | Enough steps for every field from the cursor to `lim`: each takes a byte at least.
+fuel: Bytes -> I64 -> Nat
+fuel c lim = nat-of (wrapping-add-i64 (wrapping-sub-i64 lim (cursor-at c)) 2)
+
+-- | The fields of a message of description `m` from the cursor to `lim`, onto
+-- `acc`, newest first. `group` is the number of the group being read, whose end tag ends
+-- it, or -1 for a length-delimited message, which ends at `lim`.
+#[decreases(depth, k)]
+parse: Pool -> Message -> Bytes -> Bytes -> I64 -> I64 -> Nat -> Nat -> List Hit -> List Hit
+parse pool m b c lim group depth k acc =
+  if k == 0 || depth == 0 then let _ = cursor-fail c in acc
+    else
+      let p = cursor-at c in
+      if p < 0 then acc
+        else if lim <= p then (if group < 0 then acc else let _ = cursor-fail c in acc)
+        else
+          let t = read-tag b c lim in
+          let wt = tag-wt t in
+          let num = tag-num t in
+          if not (cursor-ok c) then acc
+            else if wt == 4 then (if eq-i64 num group then acc else let _ = cursor-fail c in acc)
+            else
+              let fi = field-by-num m num in
+              case message-field m fi of
+                None -> parse pool m b c lim group depth (k - 1) (unknown b c lim p wt num acc)
+                Some f ->
+                  if (f.fkind == 11 || f.fkind == 10) && wire-ok f wt then
+                    case pool-message pool f.fsub of
+                      None -> let _ = cursor-fail c in acc
+                      Some sm ->
+                        if wt == 3 then
+                          let sub = parse pool sm b c lim num (depth - 1) (fuel c lim) Nil in
+                          parse pool m b c lim group depth (k - 1) (Cons (Hit { hidx = fi, hval = VMsg (Msg { mtype = f.fsub, mhits = reverse sub }) }) acc)
+                          else
+                            let n = read-varint b c lim in
+                            let s = cursor-at c in
+                            let end = wrapping-add-i64 s n in
+                            if not (cursor-ok c) || n < 0 || lim < end || end < s then let _ = cursor-fail c in acc
+                              else
+                                let sub = parse pool sm b c end (-1) (depth - 1) (fuel c end) Nil in
+                                if cursor-ok c && eq-i64 (cursor-at c) end then
+                                    parse pool m b c lim group depth (k - 1) (Cons (Hit { hidx = fi, hval = VMsg (Msg { mtype = f.fsub, mhits = reverse sub }) }) acc)
+                                  else let _ = cursor-fail c in acc
+                    else if wire-ok f wt then parse pool m b c lim group depth (k - 1) (scalar pool f fi b c lim p wt acc)
+                    else if wt == 2 && f.frep && packable-kind f.fkind then parse pool m b c lim group depth (k - 1) (packed pool f fi b c lim acc)
+                    else parse pool m b c lim group depth (k - 1) (unknown b c lim p wt num acc)
+
+-- | The wire type field `f`'s values are written with, unpacked.
+wire-of: Field -> I64
+wire-of f =
+  let k = f.fkind in
+  if k == 1 || k == 6 || k == 16 then 1
+    else if k == 2 || k == 7 || k == 15 then 5
+    else if k == 9 || k == 12 then 2
+    else if k == 11 then (if f.fdelim then 3 else 2)
+    else if k == 10 then 3
+    else 0
+
+wire-ok: Field -> I64 -> Bool
+wire-ok f wt = eq-i64 (wire-of f) wt
+
+packable-kind: I64 -> Bool
+packable-kind k = not (k == 9 || k == 10 || k == 11 || k == 12)
+
+-- | An unknown field whose tag started at `p`: stepped over and kept whole.
+unknown: Bytes -> Bytes -> I64 -> I64 -> I64 -> I64 -> List Hit -> List Hit
+unknown b c lim p wt num acc =
+  let _ = skip-value b c lim wt num max-depth in
+  if cursor-ok c then Cons (Hit { hidx = -1, hval = VRaw b p (wrapping-sub-i64 (cursor-at c) p) }) acc else acc
+
+-- | One value of scalar, string or bytes field `f` (position `fi`), its tag at `p`.
+scalar: Pool -> Field -> I64 -> Bytes -> Bytes -> I64 -> I64 -> I64 -> List Hit -> List Hit
+scalar pool f fi b c lim p wt acc =
+  if wt == 2 then
+      let n = read-varint b c lim in
+      let s = cursor-at c in
+      let _ = skip-bytes c n lim in
+      if not (cursor-ok c) then acc
+        else if f.futf8 && not (utf8-ok b s n) then let _ = cursor-fail c in acc
+        else Cons (Hit { hidx = fi, hval = VSpan b s n }) acc
+    else
+      let raw = if wt == 0 then read-varint b c lim else if wt == 5 then read-fixed32 b c lim else read-fixed64 b c lim in
+      if not (cursor-ok c) then acc
+        else
+          let v = normal f.fkind raw in
+          if f.fclosed && not (declared pool f v) then Cons (Hit { hidx = -1, hval = VRaw b p (wrapping-sub-i64 (cursor-at c) p) }) acc
+            else Cons (Hit { hidx = fi, hval = VInt v }) acc
+
+-- | A raw varint or fixed value as field kind `k` holds it.
+normal: I64 -> I64 -> I64
+normal k raw =
+  if k == 5 || k == 14 || k == 15 then low32-signed raw
+    else if k == 13 || k == 7 || k == 2 then low32 raw
+    else if k == 8 then (if eq-i64 raw 0 then 0 else 1)
+    else if k == 17 then low32-signed (zigzag-decode (low32 raw))
+    else if k == 18 then zigzag-decode raw
+    else raw
+
+-- | Whether closed enum field `f` declares `v`.
+declared: Pool -> Field -> I64 -> Bool
+declared pool f v = case pool-enum pool f.fsub of
+  None -> True
+  Some e -> enum-has e v
+
+-- | A packed run of field `f`'s values: each a value of its own, in order.
+packed: Pool -> Field -> I64 -> Bytes -> Bytes -> I64 -> List Hit -> List Hit
+packed pool f fi b c lim acc =
+  let n = read-varint b c lim in
+  let s = cursor-at c in
+  let end = wrapping-add-i64 s n in
+  if not (cursor-ok c) || n < 0 || lim < end || end < s then let _ = cursor-fail c in acc
+    else packed-from pool f fi b c end (wire-of f) acc (fuel c end)
+
+#[decreases(k)]
+packed-from: Pool -> Field -> I64 -> Bytes -> Bytes -> I64 -> I64 -> List Hit -> Nat -> List Hit
+packed-from pool f fi b c end wt acc k =
+  if k == 0 then let _ = cursor-fail c in acc
+    else if end <= cursor-at c then acc
+    else
+      let raw = if wt == 0 then read-varint b c end else if wt == 5 then read-fixed32 b c end else read-fixed64 b c end in
+      if not (cursor-ok c) then acc
+        else
+          let v = normal f.fkind raw in
+          let hit = if f.fclosed && not (declared pool f v) then Hit { hidx = -1, hval = VRaw (enum-raw f.fnum v) 0 (wrapping-add-i64 (tag-size f.fnum) (varint-size v)) }
+                    else Hit { hidx = fi, hval = VInt v } in
+          packed-from pool f fi b c end wt (Cons hit acc) (k - 1)
+
+-- | Field `num` holding varint `v`, encoded: an undeclared enum number moved to the unknown fields.
+enum-raw: I64 -> I64 -> Bytes
+enum-raw num v =
+  let out = bytes-new (nat-of (wrapping-add-i64 (tag-size num) (varint-size v))) in
+  let c = cursor-new 0 in
+  let _ = write-tag out c num 0 in
+  let _ = write-varint out c v in
+  out
+
+-- Reading values ----------------------------------------------------------------
+
+-- | Every value of the field at position `fi`, in the order they came.
+field-values: Msg -> I64 -> List Val
+field-values m fi = reverse (values-of m.mhits fi Nil)
+
+-- | The values of the field at `fi` in `hs`, onto `acc` newest first.
+values-of: List Hit -> I64 -> List Val -> List Val
+values-of hs fi acc = case hs of
+  Nil -> acc
+  Cons h rest -> values-of rest fi (if eq-i64 h.hidx fi then Cons h.hval acc else acc)
+
+-- | The last value of the field at position `fi`, when it has one.
+field-last: Msg -> I64 -> Option Val
+field-last m fi = last-of m.mhits fi None
+
+-- | The last value of the field at `fi` in `hs`, or `got`.
+last-of: List Hit -> I64 -> Option Val -> Option Val
+last-of hs fi got = case hs of
+  Nil -> got
+  Cons h rest -> last-of rest fi (if eq-i64 h.hidx fi then Some h.hval else got)
+
+-- Encoding ----------------------------------------------------------------------
+--
+-- In two passes over the message, as protobuf's own runtimes do: its size first,
+-- then its bytes, written into one buffer of that size. A nested message's size
+-- is computed again where its length is written; nothing is cached.
+
+-- | The bytes of `msg`, by its description in `pool`.
+encode: Pool -> Msg -> Bytes
+encode pool msg =
+  let n = msg-size pool msg max-depth in
+  let out = bytes-new (nat-of n) in
+  let c = cursor-new 0 in
+  let _ = msg-write pool msg out c max-depth in
+  out
+
+-- | The bytes `msg` takes, `depth` levels of nesting allowed.
+#[decreases(depth)]
+msg-size: Pool -> Msg -> Nat -> I64
+msg-size pool msg depth =
+  if depth == 0 then 0
+    else case pool-message pool msg.mtype of
+      None -> 0
+      Some m ->
+        let w = msg.mhits in
+        wrapping-add-i64 (fields-size pool m w w (depth - 1) 0 (array-length m.mfields) 0) (unknown-size w 0)
+
+-- | The unknown fields' bytes in `w`, added to `acc`.
+unknown-size: List Hit -> I64 -> I64
+unknown-size w acc = case w of
+  Nil -> acc
+  Cons h rest -> unknown-size rest (case h.hval of
+    VRaw _ _ n -> wrapping-add-i64 acc n
+    VInt _ -> acc
+    VSpan _ _ _ -> acc
+    VMsg _ -> acc)
+
+-- | Whether field `f` at position `i` is written from these hits: every field
+-- with a value, but of a oneof only its last member.
+written: Message -> Field -> List Hit -> I64 -> Bool
+written m f hs i = f.foneof < 0 || eq-i64 (oneof-last m hs f.foneof (-1)) i
+
+-- | The size of the known fields from position `i`, `k` of them left, added to `acc`.
+#[decreases(depth, k)]
+fields-size: Pool -> Message -> List Hit -> List Hit -> Nat -> I64 -> Nat -> I64 -> I64
+fields-size pool m hs w depth i k acc =
+  if k == 0 then acc
+    else case message-field m i of
+      None -> acc
+      Some f ->
+        let here = field-size pool m f hs w depth i in
+        fields-size pool m hs w depth (wrapping-add-i64 i 1) (k - 1) (wrapping-add-i64 acc here)
+
+-- | Field `f`, at position `i`, as these hits write it.
+#[decreases(depth)]
+field-size: Pool -> Message -> Field -> List Hit -> List Hit -> Nat -> I64 -> I64
+field-size pool m f hs w depth i =
+  if f.frep then
+      (if f.fpacked then packed-size f w i else repeated-size pool f w i depth 0)
+    else if not (written m f hs i) then 0
+    else if f.fkind == 11 || f.fkind == 10 then
+      (case merged w i None of
+        None -> 0
+        Some sub -> framed-size f (msg-size pool sub depth))
+    else case last-of hs i None of
+      None -> 0
+      Some v -> if f.fpresence || not (is-default v) then value-size f v else 0
+
+-- | Every value of the message field at `i` in `w` (wire order) merged in order,
+-- or `None` when it has none. One value is returned as it is.
+merged: List Hit -> I64 -> Option Msg -> Option Msg
+merged w i acc = case w of
+  Nil -> acc
+  Cons h rest ->
+    if eq-i64 h.hidx i then
+        (case h.hval of
+          VMsg x -> merged rest i (case acc of
+            None -> Some x
+            Some a -> Some (msg-merge a x))
+          VInt _ -> merged rest i acc
+          VSpan _ _ _ -> merged rest i acc
+          VRaw _ _ _ -> merged rest i acc)
+      else merged rest i acc
+
+-- | A message body of `n` bytes with field `f`'s framing: tag and length, or two group tags.
+framed-size: Field -> I64 -> I64
+framed-size f n =
+  if f.fdelim then wrapping-add-i64 (wrapping-add-i64 (tag-size f.fnum) (tag-size f.fnum)) n
+    else wrapping-add-i64 (wrapping-add-i64 (tag-size f.fnum) (varint-size n)) n
+
+-- | One scalar, string or bytes value with its tag.
+value-size: Field -> Val -> I64
+value-size f v = case v of
+  VSpan _ _ n -> wrapping-add-i64 (wrapping-add-i64 (tag-size f.fnum) (varint-size n)) n
+  VInt _ -> wrapping-add-i64 (tag-size f.fnum) (bare-size f v)
+  VMsg _ -> 0
+  VRaw _ _ _ -> 0
+
+-- | A scalar value without its tag.
+bare-size: Field -> Val -> I64
+bare-size f v = case v of
+  VInt x ->
+    let w = wire-of f in
+    if w == 5 then 4
+      else if w == 1 then 8
+      else if f.fkind == 17 || f.fkind == 18 then varint-size (zigzag-encode x)
+      else varint-size x
+  VSpan _ _ _ -> 0
+  VMsg _ -> 0
+  VRaw _ _ _ -> 0
+
+-- | The packed run of field `f` (at `i`): its values' bytes, and nothing when it has none.
+packed-size: Field -> List Hit -> I64 -> I64
+packed-size f w i =
+  let n = packed-body f w i 0 in
+  if eq-i64 n 0 && not (any (\h -> eq-i64 h.hidx i) w) then 0
+    else wrapping-add-i64 (wrapping-add-i64 (tag-size f.fnum) (varint-size n)) n
+
+packed-body: Field -> List Hit -> I64 -> I64 -> I64
+packed-body f w i acc = case w of
+  Nil -> acc
+  Cons h rest -> packed-body f rest i (if eq-i64 h.hidx i then wrapping-add-i64 acc (bare-size f h.hval) else acc)
+
+-- | Every value of repeated field `f` (at `i`) with its own tag, added to `acc`.
+#[decreases(depth, w)]
+repeated-size: Pool -> Field -> List Hit -> I64 -> Nat -> I64 -> I64
+repeated-size pool f w i depth acc = case w of
+  Nil -> acc
+  Cons h rest ->
+    repeated-size pool f rest i depth (if eq-i64 h.hidx i then wrapping-add-i64 acc (hit-size pool f h.hval depth) else acc)
+
+-- | One value of repeated field `f` with its tag.
+#[decreases(depth)]
+hit-size: Pool -> Field -> Val -> Nat -> I64
+hit-size pool f v depth = case v of
+  VMsg x -> framed-size f (msg-size pool x depth)
+  VInt _ -> value-size f v
+  VSpan _ _ _ -> value-size f v
+  VRaw _ _ _ -> 0
+
+-- | Write `msg` at the cursor, as `msg-size` measured it.
+#[decreases(depth)]
+msg-write: Pool -> Msg -> Bytes -> Bytes -> Nat -> Unit
+msg-write pool msg out c depth =
+  if depth == 0 then ()
+    else case pool-message pool msg.mtype of
+      None -> ()
+      Some m ->
+        let w = msg.mhits in
+        let _ = fields-write pool m w w out c (depth - 1) 0 (array-length m.mfields) in
+        unknown-write w out c
+
+unknown-write: List Hit -> Bytes -> Bytes -> Unit
+unknown-write w out c = case w of
+  Nil -> ()
+  Cons h rest ->
+    let _ = (case h.hval of
+      VRaw src from n -> write-range out c src from n
+      VInt _ -> ()
+      VSpan _ _ _ -> ()
+      VMsg _ -> ()) in
+    unknown-write rest out c
+
+#[decreases(depth, k)]
+fields-write: Pool -> Message -> List Hit -> List Hit -> Bytes -> Bytes -> Nat -> I64 -> Nat -> Unit
+fields-write pool m hs w out c depth i k =
+  if k == 0 then ()
+    else case message-field m i of
+      None -> ()
+      Some f ->
+        let _ = field-write pool m f hs w out c depth i in
+        fields-write pool m hs w out c depth (wrapping-add-i64 i 1) (k - 1)
+
+#[decreases(depth)]
+field-write: Pool -> Message -> Field -> List Hit -> List Hit -> Bytes -> Bytes -> Nat -> I64 -> Unit
+field-write pool m f hs w out c depth i =
+  if f.frep then
+      (if f.fpacked then packed-write f w i out c else repeated-write pool f w i out c depth)
+    else if not (written m f hs i) then ()
+    else if f.fkind == 11 || f.fkind == 10 then
+      (case merged w i None of
+        None -> ()
+        Some sub -> framed-write pool f sub out c depth)
+    else case last-of hs i None of
+      None -> ()
+      Some v -> if f.fpresence || not (is-default v) then value-write f v out c else ()
+
+-- | Message `sub` as a value of field `f`: tag and length, or between group tags.
+#[decreases(depth)]
+framed-write: Pool -> Field -> Msg -> Bytes -> Bytes -> Nat -> Unit
+framed-write pool f sub out c depth =
+  if f.fdelim then
+      let _ = write-tag out c f.fnum 3 in
+      let _ = msg-write pool sub out c depth in
+      write-tag out c f.fnum 4
+    else
+      let _ = write-tag out c f.fnum 2 in
+      let _ = write-varint out c (msg-size pool sub depth) in
+      msg-write pool sub out c depth
+
+value-write: Field -> Val -> Bytes -> Bytes -> Unit
+value-write f v out c = case v of
+  VSpan src from n ->
+    let _ = write-tag out c f.fnum 2 in
+    let _ = write-varint out c n in
+    write-range out c src from n
+  VInt _ ->
+    let _ = write-tag out c f.fnum (wire-of f) in
+    bare-write f v out c
+  VMsg _ -> ()
+  VRaw _ _ _ -> ()
+
+bare-write: Field -> Val -> Bytes -> Bytes -> Unit
+bare-write f v out c = case v of
+  VInt x ->
+    let w = wire-of f in
+    if w == 5 then write-fixed32 out c x
+      else if w == 1 then write-fixed64 out c x
+      else if f.fkind == 17 || f.fkind == 18 then write-varint out c (zigzag-encode x)
+      else write-varint out c x
+  VSpan _ _ _ -> ()
+  VMsg _ -> ()
+  VRaw _ _ _ -> ()
+
+packed-write: Field -> List Hit -> I64 -> Bytes -> Bytes -> Unit
+packed-write f w i out c =
+  if not (any (\h -> eq-i64 h.hidx i) w) then ()
+    else
+      let _ = write-tag out c f.fnum 2 in
+      let _ = write-varint out c (packed-body f w i 0) in
+      packed-values f w i out c
+
+packed-values: Field -> List Hit -> I64 -> Bytes -> Bytes -> Unit
+packed-values f w i out c = case w of
+  Nil -> ()
+  Cons h rest ->
+    let _ = if eq-i64 h.hidx i then bare-write f h.hval out c else () in
+    packed-values f rest i out c
+
+#[decreases(depth, w)]
+repeated-write: Pool -> Field -> List Hit -> I64 -> Bytes -> Bytes -> Nat -> Unit
+repeated-write pool f w i out c depth = case w of
+  Nil -> ()
+  Cons h rest ->
+    let _ = if eq-i64 h.hidx i then hit-write pool f h.hval out c depth else () in
+    repeated-write pool f rest i out c depth
+
+#[decreases(depth)]
+hit-write: Pool -> Field -> Val -> Bytes -> Bytes -> Nat -> Unit
+hit-write pool f v out c depth = case v of
+  VMsg x -> framed-write pool f x out c depth
+  VInt _ -> value-write f v out c
+  VSpan _ _ _ -> value-write f v out c
+  VRaw _ _ _ -> ()
+
+is-default: Val -> Bool
+is-default v = case v of
+  VInt x -> eq-i64 x 0
+  VSpan _ _ n -> eq-i64 n 0
+  VMsg _ -> False
+  VRaw _ _ _ -> False
+
+-- | The position of the last member of oneof `o` set in `hs`, or `got`.
+oneof-last: Message -> List Hit -> I64 -> I64 -> I64
+oneof-last m hs o got = case hs of
+  Nil -> got
+  Cons h rest -> case message-field m h.hidx of
+    None -> oneof-last m rest o got
+    Some g -> oneof-last m rest o (if eq-i64 g.foneof o then h.hidx else got)

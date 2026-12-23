@@ -1,0 +1,64 @@
+-- | What every test module shares: an outcome per test and comparisons that
+-- say what differed. cinch-flatbuffers' tests/check, copied in part.
+
+import data/bytes
+import data/core
+import data/list
+import data/option
+import data/string
+import protobuf/wire
+
+export Outcome (..), outcome, expect-i64, expect-true, i64-text, bytes-of, show-bytes
+
+-- | `x` in decimal.
+i64-text: I64 -> String
+i64-text x = int-to-string (int-from-i64 x)
+
+-- | A test's name and its first failure, if it failed.
+data Outcome = { oname: String, ofail: Option String }
+
+-- | The outcome of `name`: the first failed check of `checks`.
+outcome: String -> List (Option String) -> Outcome
+outcome name checks = Outcome { oname = name, ofail = first-failure checks }
+
+first-failure: List (Option String) -> Option String
+first-failure cs = case cs of
+  Nil -> None
+  Cons c rest -> case c of
+    Some m -> Some m
+    None -> first-failure rest
+
+expect-i64: String -> I64 -> I64 -> Option String
+expect-i64 what got want =
+  if eq-i64 got want then None
+    else Some (string-concat what (string-concat ": got " (string-concat (i64-text got) (string-concat ", want " (i64-text want)))))
+
+expect-true: String -> Bool -> Option String
+expect-true what ok = if ok then None else Some what
+
+-- | Bytes holding each value of `xs`, low byte only.
+bytes-of: List I64 -> Bytes
+bytes-of xs =
+  let out = bytes-new (nat-of (len xs)) in
+  let _ = fill out 0 xs in
+  out
+
+fill: Bytes -> I64 -> List I64 -> Unit
+fill b i xs = case xs of
+  Nil -> ()
+  Cons x rest -> let _ = store-u8 b i x in fill b (wrapping-add-i64 i 1) rest
+
+len: List I64 -> I64
+len xs = case xs of
+  Nil -> 0
+  Cons _ rest -> wrapping-add-i64 1 (len rest)
+
+-- | `b` as `[1, 2, 3]`.
+show-bytes: Bytes -> String
+show-bytes b = string-concat "[" (string-concat (join b 0 (bytes-len-i64 b) (nat-of (bytes-len-i64 b))) "]")
+
+#[decreases(k)]
+join: Bytes -> I64 -> I64 -> Nat -> String
+join b i n k = if k == 0 then "" else
+  let rest = join b (wrapping-add-i64 i 1) n (k - 1) in
+  if eq-i64 (wrapping-add-i64 i 1) n then i64-text (load-u8 b i) else string-concat (i64-text (load-u8 b i)) (string-concat ", " rest)

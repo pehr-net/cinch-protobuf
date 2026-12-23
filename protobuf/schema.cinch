@@ -1,0 +1,386 @@
+-- | Message descriptions as data: a `Pool` read at run time from a
+-- FileDescriptorSet, the bytes `protoc --include_imports
+-- --descriptor_set_out` writes. Nothing is generated from a `.proto`; a program
+-- names a message by its full name and every read and write goes through its
+-- description.
+--
+-- A field keeps what the wire needs: its number and type, whether it repeats
+-- and is written packed, its message or enum, whether it is in a oneof, whether
+-- it has explicit presence, whether its strings are checked as UTF-8, whether
+-- its message is written as a group, and whether its enum is closed. proto2,
+-- proto3 and editions files all come down to these, by the feature defaults
+-- descriptor.proto gives each edition and the features a file, message, enum
+-- or field sets (FeatureSet's field_presence, enum_type,
+-- repeated_field_encoding, utf8_validation and message_encoding).
+--
+-- descriptor.proto's field numbers are the ones read here; the descriptor set
+-- itself is read with protobuf/view.
+
+import data/array
+import data/bool
+import data/bytes
+import data/core
+import data/list
+import data/nat
+import data/ordering
+import data/option
+import data/string
+import protobuf/view
+import protobuf/wire
+
+export Field (..), Message (..), Enum (..), Pool (..)
+export pool-load, pool-message, pool-message-named, pool-enum, message-field, field-by-num
+export kind-double, kind-float, kind-int64, kind-uint64, kind-int32, kind-fixed64, kind-fixed32, kind-bool
+export kind-string, kind-group, kind-message, kind-bytes, kind-uint32, kind-enum, kind-sfixed32, kind-sfixed64
+export kind-sint32, kind-sint64, enum-has
+
+-- FieldDescriptorProto.Type ---------------------------------------------------
+
+kind-double: I64
+kind-double = 1
+kind-float: I64
+kind-float = 2
+kind-int64: I64
+kind-int64 = 3
+kind-uint64: I64
+kind-uint64 = 4
+kind-int32: I64
+kind-int32 = 5
+kind-fixed64: I64
+kind-fixed64 = 6
+kind-fixed32: I64
+kind-fixed32 = 7
+kind-bool: I64
+kind-bool = 8
+kind-string: I64
+kind-string = 9
+kind-group: I64
+kind-group = 10
+kind-message: I64
+kind-message = 11
+kind-bytes: I64
+kind-bytes = 12
+kind-uint32: I64
+kind-uint32 = 13
+kind-enum: I64
+kind-enum = 14
+kind-sfixed32: I64
+kind-sfixed32 = 15
+kind-sfixed64: I64
+kind-sfixed64 = 16
+kind-sint32: I64
+kind-sint32 = 17
+kind-sint64: I64
+kind-sint64 = 18
+
+-- The description -------------------------------------------------------------
+
+-- | One field. `fsub` is the index of its message (message, group) or enum
+-- (enum) in the pool, else -1; `foneof` the index of its oneof in its message,
+-- else -1.
+data Field = {
+  fnum: I64,
+  fname: String,
+  fkind: I64,
+  frep: Bool,
+  fpacked: Bool,
+  fsub: I64,
+  fclosed: Bool,
+  futf8: Bool,
+  foneof: I64,
+  fpresence: Bool,
+  fdelim: Bool,
+}
+
+-- | One message: its full name with a leading dot, its fields in number order,
+-- and `mby`, a table from field number to position: the `u16` at `2 * n` is
+-- one more than the position of field `n`, or 0, for `n` below its length / 2.
+data Message = { mname: String, mfields: Array Field, mby: Bytes, mmap: Bool }
+
+-- | One enum: its full name, the numbers it declares, whether it is closed (a
+-- number it does not declare goes to the unknown fields when parsed).
+data Enum = { ename: String, evalues: List I64, eclosed: Bool }
+
+data Pool = { pmsgs: Array Message, penums: Array Enum }
+
+-- | The message at `i`.
+pool-message: Pool -> I64 -> Option Message
+pool-message p i = if 0 <= i then array-get p.pmsgs (nat-from-i64 i) else None
+
+pool-enum: Pool -> I64 -> Option Enum
+pool-enum p i = if 0 <= i then array-get p.penums (nat-from-i64 i) else None
+
+-- | The index of the message named `name` (with or without a leading dot), or -1.
+pool-message-named: Pool -> String -> I64
+pool-message-named p name =
+  let want = if string-has-prefix "." name then name else string-concat "." name in
+  find-message p.pmsgs want 0 (array-length p.pmsgs)
+
+#[decreases(k)]
+find-message: Array Message -> String -> I64 -> Nat -> I64
+find-message ms want i k = if k == 0 then -1 else
+  case array-get ms (nat-of i) of
+    None -> -1
+    Some m -> if m.mname == want then i else find-message ms want (wrapping-add-i64 i 1) (k - 1)
+
+-- | The field at position `i` of `m`.
+message-field: Message -> I64 -> Option Field
+message-field m i = if 0 <= i then array-get m.mfields (nat-from-i64 i) else None
+
+-- | The position of field number `num` in `m`, or -1 when it has none.
+field-by-num: Message -> I64 -> I64
+field-by-num m num =
+  let at = wrapping-add-i64 num num in
+  if 0 <= num && wrapping-add-i64 at 1 < bytes-len-i64 m.mby then
+      wrapping-sub-i64 (bit-or-i64 (load-u8 m.mby at) (wrapping-shl-i64 (load-u8 m.mby (wrapping-add-i64 at 1)) (wrapping-i64-to-u32 8))) 1
+    else scan-fields m.mfields num 0 (array-length m.mfields)
+
+#[decreases(k)]
+scan-fields: Array Field -> I64 -> I64 -> Nat -> I64
+scan-fields fs num i k = if k == 0 then -1 else
+  case array-get fs (nat-of i) of
+    None -> -1
+    Some f -> if f.fnum == num then i else scan-fields fs num (wrapping-add-i64 i 1) (k - 1)
+
+-- | Whether enum `e` declares `v`.
+enum-has: Enum -> I64 -> Bool
+enum-has e v = any (\x -> x == v) e.evalues
+
+-- Features ----------------------------------------------------------------------
+
+-- | The five features the wire depends on, by their FeatureSet numbers: field
+-- presence (1 explicit, 2 implicit, 3 legacy required), enum type (1 open,
+-- 2 closed), repeated field encoding (1 packed, 2 expanded), UTF-8 validation
+-- (2 verify, 3 none), message encoding (1 length-prefixed, 2 delimited).
+data Ctx = { cpresence: I64, cenum: I64, crepeated: I64, cutf8: I64, cdelim: I64 }
+
+-- | The defaults of a file's syntax or edition, as descriptor.proto's
+-- FeatureSetDefaults gives them for proto2, proto3 and edition 2023 on.
+file-defaults: Bytes -> Span -> Ctx
+file-defaults b f =
+  let fend = wrapping-add-i64 f.sstart f.slen in
+  let syntax = field-string b f.sstart fend 12 in
+  let edition = field-varint b f.sstart fend 14 0 in
+  if syntax == "proto3" || eq-i64 edition 999 then Ctx { cpresence = 2, cenum = 1, crepeated = 1, cutf8 = 2, cdelim = 1 }
+    else if syntax == "editions" || 1000 <= edition then Ctx { cpresence = 1, cenum = 1, crepeated = 1, cutf8 = 2, cdelim = 1 }
+    else Ctx { cpresence = 1, cenum = 2, crepeated = 2, cutf8 = 3, cdelim = 1 }
+
+-- | `ctx` with the features set in the options message spanning `opts`, its
+-- FeatureSet at field `at`.
+with-features: Bytes -> Ctx -> List Span -> I64 -> Ctx
+with-features b ctx opts at = case opts of
+  Nil -> ctx
+  Cons o rest -> with-features b (apply-set b ctx (field-spans b o.sstart (wrapping-add-i64 o.sstart o.slen) at)) rest at
+
+apply-set: Bytes -> Ctx -> List Span -> Ctx
+apply-set b ctx sets = case sets of
+  Nil -> ctx
+  Cons s rest ->
+    let e = wrapping-add-i64 s.sstart s.slen in
+    let pick = \num old -> let v = field-varint b s.sstart e num 0 in if eq-i64 v 0 then old else v in
+    apply-set b (Ctx { cpresence = pick 1 ctx.cpresence, cenum = pick 2 ctx.cenum, crepeated = pick 3 ctx.crepeated,
+                       cutf8 = pick 4 ctx.cutf8, cdelim = pick 5 ctx.cdelim }) rest
+
+-- | `ctx` under the options at field `opt` of the descriptor spanning `s`,
+-- whose FeatureSet is at field `at` of those options.
+scoped: Bytes -> Ctx -> Span -> I64 -> I64 -> Ctx
+scoped b ctx s opt at = with-features b ctx (field-spans b s.sstart (wrapping-add-i64 s.sstart s.slen) opt) at
+
+-- Loading -----------------------------------------------------------------------
+
+-- | A message or enum found in the set: its full name, its descriptor's bytes
+-- and the features in force where it is declared, its own options included.
+-- An extension is a `Decl` too, named by the message it extends.
+data Decl = { dname: String, dspan: Span, dctx: Ctx }
+
+span-end: Span -> I64
+span-end s = wrapping-add-i64 s.sstart s.slen
+
+-- | The pool a FileDescriptorSet describes, or `None` when the bytes are not one.
+pool-load: Bytes -> Option Pool
+pool-load b =
+  let files = field-spans b 0 (bytes-len-i64 b) 1 in
+  let msgs = reverse (files-messages b files Nil) in
+  let enums = reverse (files-enums b files Nil) in
+  let exts = files-extensions b files Nil in
+  if is-empty files then None
+    else Some (Pool { pmsgs = array-from-list (map (\d -> build-message b msgs enums exts d) msgs),
+                      penums = array-from-list (map (\d -> build-enum b d) enums) })
+
+-- | `prefix` and `name` joined by a dot: `.pkg.Outer` and `Inner`.
+qualify: String -> String -> String
+qualify prefix name = string-concat prefix (string-concat "." name)
+
+file-prefix: Bytes -> Span -> String
+file-prefix b f =
+  let pkg = field-string b f.sstart (span-end f) 2 in
+  if pkg == "" then "" else string-concat "." pkg
+
+files-messages: Bytes -> List Span -> List Decl -> List Decl
+files-messages b files acc = case files of
+  Nil -> acc
+  Cons f rest ->
+    let ctx = scoped b (file-defaults b f) f 8 50 in
+    files-messages b rest (visit-messages b max-depth (file-prefix b f) ctx (field-spans b f.sstart (span-end f) 4) acc)
+
+-- | Every message in `ms` and nested in them, newest first onto `acc`.
+#[decreases(depth, ms)]
+visit-messages: Bytes -> Nat -> String -> Ctx -> List Span -> List Decl -> List Decl
+visit-messages b depth prefix ctx ms acc = case ms of
+  Nil -> acc
+  Cons m rest ->
+    if depth == 0 then acc
+      else
+        let name = qualify prefix (field-string b m.sstart (span-end m) 1) in
+        let mctx = scoped b ctx m 7 12 in
+        let acc1 = Cons (Decl { dname = name, dspan = m, dctx = mctx }) acc in
+        let acc2 = visit-messages b (depth - 1) name mctx (field-spans b m.sstart (span-end m) 3) acc1 in
+        visit-messages b depth prefix ctx rest acc2
+
+files-enums: Bytes -> List Span -> List Decl -> List Decl
+files-enums b files acc = case files of
+  Nil -> acc
+  Cons f rest ->
+    let ctx = scoped b (file-defaults b f) f 8 50 in
+    let prefix = file-prefix b f in
+    let top = enum-decls b prefix ctx (field-spans b f.sstart (span-end f) 5) acc in
+    files-enums b rest (visit-enums b max-depth prefix ctx (field-spans b f.sstart (span-end f) 4) top)
+
+enum-decls: Bytes -> String -> Ctx -> List Span -> List Decl -> List Decl
+enum-decls b prefix ctx es acc = case es of
+  Nil -> acc
+  Cons e rest ->
+    let d = Decl { dname = qualify prefix (field-string b e.sstart (span-end e) 1), dspan = e, dctx = scoped b ctx e 3 7 } in
+    enum-decls b prefix ctx rest (Cons d acc)
+
+-- | Every enum declared inside the messages `ms`, at any depth.
+#[decreases(depth, ms)]
+visit-enums: Bytes -> Nat -> String -> Ctx -> List Span -> List Decl -> List Decl
+visit-enums b depth prefix ctx ms acc = case ms of
+  Nil -> acc
+  Cons m rest ->
+    if depth == 0 then acc
+      else
+        let name = qualify prefix (field-string b m.sstart (span-end m) 1) in
+        let mctx = scoped b ctx m 7 12 in
+        let acc1 = enum-decls b name mctx (field-spans b m.sstart (span-end m) 4) acc in
+        let acc2 = visit-enums b (depth - 1) name mctx (field-spans b m.sstart (span-end m) 3) acc1 in
+        visit-enums b depth prefix ctx rest acc2
+
+files-extensions: Bytes -> List Span -> List Decl -> List Decl
+files-extensions b files acc = case files of
+  Nil -> acc
+  Cons f rest ->
+    let ctx = scoped b (file-defaults b f) f 8 50 in
+    let top = extension-decls b ctx (field-spans b f.sstart (span-end f) 7) acc in
+    files-extensions b rest (visit-extensions b max-depth ctx (field-spans b f.sstart (span-end f) 4) top)
+
+-- | Each extension field in `xs`, as a `Decl` named by its extendee.
+extension-decls: Bytes -> Ctx -> List Span -> List Decl -> List Decl
+extension-decls b ctx xs acc = case xs of
+  Nil -> acc
+  Cons x rest ->
+    let d = Decl { dname = field-string b x.sstart (span-end x) 2, dspan = x, dctx = ctx } in
+    extension-decls b ctx rest (Cons d acc)
+
+-- | Every extension declared inside the messages `ms`, at any depth.
+#[decreases(depth, ms)]
+visit-extensions: Bytes -> Nat -> Ctx -> List Span -> List Decl -> List Decl
+visit-extensions b depth ctx ms acc = case ms of
+  Nil -> acc
+  Cons m rest ->
+    if depth == 0 then acc
+      else
+        let mctx = scoped b ctx m 7 12 in
+        let acc1 = extension-decls b mctx (field-spans b m.sstart (span-end m) 6) acc in
+        let acc2 = visit-extensions b (depth - 1) mctx (field-spans b m.sstart (span-end m) 3) acc1 in
+        visit-extensions b depth ctx rest acc2
+
+build-enum: Bytes -> Decl -> Enum
+build-enum b d =
+  let s = d.dspan in
+  let values = map (\v -> field-varint b v.sstart (span-end v) 2 0) (field-spans b s.sstart (span-end s) 2) in
+  Enum { ename = d.dname, evalues = map low32-signed values, eclosed = eq-i64 d.dctx.cenum 2 }
+
+-- | The position of the declaration named `name` in `ds`, or -1.
+#[decreases(ds)]
+decl-index: List Decl -> String -> I64 -> I64
+decl-index ds name i = case ds of
+  Nil -> -1
+  Cons d rest -> if d.dname == name then i else decl-index rest name (wrapping-add-i64 i 1)
+
+-- | Message `d`'s description: its own fields, and every extension of it the
+-- set declares, as a pool with all its extensions registered parses them.
+build-message: Bytes -> List Decl -> List Decl -> List Decl -> Decl -> Message
+build-message b msgs enums exts d =
+  let s = d.dspan in
+  let declared = map (\f -> build-field b msgs enums d.dctx f) (field-spans b s.sstart (span-end s) 2) in
+  let extra = map (\x -> build-field b msgs enums x.dctx x.dspan) (filter (\x -> x.dname == d.dname) exts) in
+  let fields = sort-by (\x y -> if x.fnum < y.fnum then LT else if x.fnum == y.fnum then EQ else GT) (append-list declared extra) in
+  let opts = field-spans b s.sstart (span-end s) 7 in
+  let is-map = any (\o -> eq-i64 (field-varint b o.sstart (span-end o) 7 0) 1) opts in
+  Message { mname = d.dname, mfields = array-from-list fields, mby = number-table fields, mmap = is-map }
+
+-- | Whether a field of `kind` may be written packed: every scalar.
+packable: I64 -> Bool
+packable kind = not (kind == 9 || kind == 10 || kind == 11 || kind == 12)
+
+build-field: Bytes -> List Decl -> List Decl -> Ctx -> Span -> Field
+build-field b msgs enums mctx f =
+  let e = span-end f in
+  let num = field-varint b f.sstart e 3 0 in
+  let label = field-varint b f.sstart e 4 1 in
+  let kind = field-varint b f.sstart e 5 0 in
+  let tname = field-string b f.sstart e 6 in
+  let opts = field-spans b f.sstart e 8 in
+  let ctx = with-features b mctx opts 21 in
+  let has-oneof = field-has b f.sstart e 9 in
+  let oneof = if has-oneof then field-varint b f.sstart e 9 0 else -1 in
+  let p3opt = eq-i64 (field-varint b f.sstart e 17 0) 1 in
+  let rep = eq-i64 label 3 in
+  let is-msg = kind == 10 || kind == 11 in
+  let sub = if is-msg then decl-index msgs tname 0 else if kind == 14 then decl-index enums tname 0 else -1 in
+  let packed-opt = packed-option b opts in
+  let packed = rep && packable kind && (if packed-opt < 0 then eq-i64 ctx.crepeated 1 else eq-i64 packed-opt 1) in
+  let closed = kind == 14 && enum-closed b enums sub in
+  Field { fnum = num, fname = field-string b f.sstart e 1, fkind = kind, frep = rep, fpacked = packed, fsub = sub,
+          fclosed = closed, futf8 = kind == 9 && eq-i64 ctx.cutf8 2,
+          foneof = if p3opt then -1 else oneof,
+          fpresence = not rep && (is-msg || has-oneof || p3opt || eq-i64 label 2 || not (eq-i64 ctx.cpresence 2)),
+          fdelim = kind == 10 || (kind == 11 && eq-i64 ctx.cdelim 2) }
+
+-- | FieldOptions.packed when set (0 or 1), else -1.
+packed-option: Bytes -> List Span -> I64
+packed-option b opts = case opts of
+  Nil -> -1
+  Cons o rest ->
+    if field-has b o.sstart (span-end o) 2 then field-varint b o.sstart (span-end o) 2 0 else packed-option b rest
+
+enum-closed: Bytes -> List Decl -> I64 -> Bool
+enum-closed b enums i = case nth-decl enums i of
+  None -> False
+  Some d -> eq-i64 d.dctx.cenum 2
+
+#[decreases(ds)]
+nth-decl: List Decl -> I64 -> Option Decl
+nth-decl ds i = case ds of
+  Nil -> None
+  Cons d rest -> if eq-i64 i 0 then Some d else nth-decl rest (wrapping-sub-i64 i 1)
+
+-- | The number table for `fields` (in number order): entries for numbers up to
+-- the largest below 4096.
+number-table: List Field -> Bytes
+number-table fields =
+  let top = foldl (\m f -> if f.fnum < 4096 && m < f.fnum then f.fnum else m) 0 fields in
+  let t = bytes-new (nat-of (wrapping-mul-i64 (wrapping-add-i64 top 1) 2)) in
+  let _ = fill-table t fields 1 in
+  t
+
+fill-table: Bytes -> List Field -> I64 -> Unit
+fill-table t fs i = case fs of
+  Nil -> ()
+  Cons f rest ->
+    let at = wrapping-add-i64 f.fnum f.fnum in
+    let _ = store-u8 t at (bit-and-i64 i 255) in
+    let _ = store-u8 t (wrapping-add-i64 at 1) (bit-and-i64 (wrapping-shr-i64 i (wrapping-i64-to-u32 8)) 255) in
+    fill-table t rest (wrapping-add-i64 i 1)

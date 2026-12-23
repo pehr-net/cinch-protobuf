@@ -1,0 +1,177 @@
+-- | Reading fields straight from a message's bytes, with no schema and no
+-- decoding: where a field's occurrences are, the last varint or string a field
+-- holds, and how to step over any value, groups included. The schema loader
+-- reads descriptor sets this way, and a trusted reader reads a field without
+-- building the message.
+--
+-- A message is a range `[start, lim)` of a buffer. Its fields are read in wire
+-- order through a cursor (protobuf/wire); a malformed range ends the scan, and
+-- each function says what it gives then.
+
+import data/bool
+import data/bytes
+import data/core
+import data/list
+import data/nat
+import data/option
+import data/string
+import protobuf/wire
+
+export Span (..), max-depth, wt-varint, wt-fixed64, wt-len, wt-start, wt-end, wt-fixed32
+export read-tag, tag-num, tag-wt, skip-value, skip-group
+export field-spans, field-varint, field-string, field-has, span-string
+
+-- | A length-delimited value: where its bytes start, and how many.
+data Span = { sstart: I64, slen: I64 }
+
+-- | How deep messages and groups nest before a read refuses: protobuf's own
+-- default recursion limit.
+max-depth: Nat
+max-depth = 100
+
+wt-varint: I64
+wt-varint = 0
+
+wt-fixed64: I64
+wt-fixed64 = 1
+
+wt-len: I64
+wt-len = 2
+
+wt-start: I64
+wt-start = 3
+
+wt-end: I64
+wt-end = 4
+
+wt-fixed32: I64
+wt-fixed32 = 5
+
+-- | The tag at the cursor; fails the cursor when it is not one: longer than
+-- the five bytes a 32-bit varint takes, above 32 bits, field number 0, or wire
+-- type 6 or 7.
+read-tag: Bytes -> Bytes -> I64 -> I64
+read-tag b c lim =
+  let p = cursor-at c in
+  let t = read-varint b c lim in
+  if 8 <= t && t <= 4294967295 && bit-and-i64 t 7 < 6 && cursor-at c <= wrapping-add-i64 p 5 then t else cursor-fail c
+
+tag-num: I64 -> I64
+tag-num t = wrapping-shr-i64 t (wrapping-i64-to-u32 3)
+
+tag-wt: I64 -> I64
+tag-wt t = bit-and-i64 t 7
+
+-- | Step the cursor over a value of wire type `wt` whose tag named field `num`.
+-- A group is stepped over to its matching end tag, refusing past `depth`
+-- levels; an end tag here, outside the group it closes, fails the cursor.
+skip-value: Bytes -> Bytes -> I64 -> I64 -> I64 -> Nat -> Unit
+skip-value b c lim wt num depth =
+  if wt == 3 then skip-group b c lim num depth (nat-of (wrapping-add-i64 (wrapping-sub-i64 lim (cursor-at c)) 1))
+    else skip-plain b c lim wt
+
+-- | Step over a value that is not a group.
+skip-plain: Bytes -> Bytes -> I64 -> I64 -> Unit
+skip-plain b c lim wt =
+  if wt == 0 then let _ = read-varint b c lim in ()
+    else if wt == 1 then skip-bytes c 8 lim
+    else if wt == 2 then let n = read-varint b c lim in skip-bytes c n lim
+    else if wt == 5 then skip-bytes c 4 lim
+    else let _ = cursor-fail c in ()
+
+-- | Step over the rest of group `num`, its start tag already read: every field
+-- up to and including the end tag that names `num`. `k` bounds the fields.
+#[decreases(depth, k)]
+skip-group: Bytes -> Bytes -> I64 -> I64 -> Nat -> Nat -> Unit
+skip-group b c lim num depth k =
+  if depth == 0 || k == 0 then let _ = cursor-fail c in ()
+    else
+      let t = read-tag b c lim in
+      if not (cursor-ok c) then ()
+        else
+          let wt = tag-wt t in
+          let n = tag-num t in
+          if wt == 4 then (if n == num then () else let _ = cursor-fail c in ())
+            else if wt == 3 then
+              let _ = skip-group b c lim n (depth - 1) (nat-of (wrapping-add-i64 (wrapping-sub-i64 lim (cursor-at c)) 1)) in
+              skip-group b c lim num depth (k - 1)
+            else
+              let _ = skip-plain b c lim wt in
+              skip-group b c lim num depth (k - 1)
+
+-- | Every length-delimited occurrence of field `num` in `[start, lim)`, in wire
+-- order; those before the first malformed byte when the range is malformed.
+field-spans: Bytes -> I64 -> I64 -> I64 -> List Span
+field-spans b start lim num = spans-from b (cursor-new start) lim num Nil (nat-of (wrapping-add-i64 (wrapping-sub-i64 lim start) 1))
+
+#[decreases(k)]
+spans-from: Bytes -> Bytes -> I64 -> I64 -> List Span -> Nat -> List Span
+spans-from b c lim num acc k =
+  if k == 0 || not (cursor-ok c) || lim <= cursor-at c then reverse acc
+    else
+      let t = read-tag b c lim in
+      if not (cursor-ok c) then reverse acc
+        else if tag-wt t == 2 && tag-num t == num then
+          let n = read-varint b c lim in
+          let p = cursor-at c in
+          let _ = skip-bytes c n lim in
+          if cursor-ok c then spans-from b c lim num (Cons (Span { sstart = p, slen = n }) acc) (k - 1) else reverse acc
+        else
+          let _ = skip-value b c lim (tag-wt t) (tag-num t) max-depth in
+          spans-from b c lim num acc (k - 1)
+
+-- | The last varint field `num` holds in `[start, lim)`, or `default`.
+field-varint: Bytes -> I64 -> I64 -> I64 -> I64 -> I64
+field-varint b start lim num default = varint-from b (cursor-new start) lim num default (nat-of (wrapping-add-i64 (wrapping-sub-i64 lim start) 1))
+
+#[decreases(k)]
+varint-from: Bytes -> Bytes -> I64 -> I64 -> I64 -> Nat -> I64
+varint-from b c lim num got k =
+  if k == 0 || not (cursor-ok c) || lim <= cursor-at c then got
+    else
+      let t = read-tag b c lim in
+      if not (cursor-ok c) then got
+        else if tag-wt t == 0 && tag-num t == num then
+          let v = read-varint b c lim in
+          if cursor-ok c then varint-from b c lim num v (k - 1) else got
+        else
+          let _ = skip-value b c lim (tag-wt t) (tag-num t) max-depth in
+          varint-from b c lim num got (k - 1)
+
+-- | Whether field `num` occurs in `[start, lim)` with any wire type.
+field-has: Bytes -> I64 -> I64 -> I64 -> Bool
+field-has b start lim num = has-from b (cursor-new start) lim num (nat-of (wrapping-add-i64 (wrapping-sub-i64 lim start) 1))
+
+#[decreases(k)]
+has-from: Bytes -> Bytes -> I64 -> I64 -> Nat -> Bool
+has-from b c lim num k =
+  if k == 0 || not (cursor-ok c) || lim <= cursor-at c then False
+    else
+      let t = read-tag b c lim in
+      if not (cursor-ok c) then False
+        else if tag-num t == num then True
+        else
+          let _ = skip-value b c lim (tag-wt t) (tag-num t) max-depth in
+          has-from b c lim num (k - 1)
+
+-- | The bytes of `s` as a string, or "" when they are not UTF-8.
+span-string: Bytes -> Span -> String
+span-string b s =
+  let out = bytes-new (nat-of s.slen) in
+  let _ = copy-bytes out 0 b s.sstart s.slen in
+  case string-from-bytes out of
+    Some t -> t
+    None -> ""
+
+-- | The last string field `num` holds in `[start, lim)`, or "".
+field-string: Bytes -> I64 -> I64 -> I64 -> String
+field-string b start lim num = case last-span (field-spans b start lim num) of
+  None -> ""
+  Some s -> span-string b s
+
+last-span: List Span -> Option Span
+last-span xs = case xs of
+  Nil -> None
+  Cons x rest -> case rest of
+    Nil -> Some x
+    Cons _ _ -> last-span rest

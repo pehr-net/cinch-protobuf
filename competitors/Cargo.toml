@@ -1,0 +1,33 @@
+# The libraries cinch-protobuf competes with, running the workloads its bench runs: prost, the
+# Rust protobuf crate most Rust programs use, and Google's Python runtime on upb, through an
+# embedded CPython. A shared library behind a C ABI that compare.cinch calls (src/lib.rs),
+# built on the VM only: a Cinch program's runtime is itself a Rust static library, and two in
+# one link both define Rust's allocator. The program finds it at run time through its rpath.
+# cinch-flatbuffers' competitors/Cargo.toml, its pattern copied.
+[package]
+name = "protobuf-competitors"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Standalone: this crate is not part of any enclosing workspace.
+[workspace]
+
+[lib]
+name = "protobuf_competitors"
+crate-type = ["cdylib"]
+
+[dependencies]
+# Apache-2.0. The Rust protobuf runtime; its derive macro builds the codec from the structs in
+# src/lib.rs inside the compiler, as `#[derive]` does, with nothing written to disk.
+prost = "=0.14.6"
+# MIT OR Apache-2.0. CPython, embedded, to call Python's protobuf runtime in the same process.
+# A binding over C, since CPython is C. Pinned as cinch-flatbuffers pins it, which shares the VM.
+pyo3 = { version = "=0.30.1", features = ["auto-initialize"] }
+
+# A panic must never unwind into Cinch, which cannot take one across the C ABI.
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
