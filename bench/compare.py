@@ -3,8 +3,7 @@
 
 The program times cinch-protobuf, prost and upb in its own process, each around one call per
 case and round (compare.cinch): prost and upb through cinch-bindings' routes, as a Rust or
-Python program calls this library, and again through competitors/' hand-written C-ABI shims
-(`prost-shim`, `upb-shim`, variants the tally leaves out), to show what the routes cost. This runs it, drops its first round as warm-up, and prints
+Python program calls this library. This runs it, drops its first round as warm-up, and prints
 every library's median time per case and its ratio to cinch-protobuf's. The libraries must give
 the same answer, or the run fails. cinch-flatbuffers' bench/compare.py, adapted.
 
@@ -35,7 +34,7 @@ WARMUP = 1
 # this library's decode does; its view reads the bytes checking only bounds, which prost and
 # upb have no counterpart for, so decode/trusted is this library's alone.
 INPUTS = {
-    "decode/verified": {name: "verified" for name in (OURS, "prost", "upb", "prost-shim", "upb-shim")},
+    "decode/verified": {name: "verified" for name in (OURS, "prost", "upb")},
     "decode/trusted": {OURS: "trusted"},
 }
 
@@ -51,10 +50,6 @@ def implementations():
         "upb": {"role": "python", "package": "protobuf", "version": protobuf,
                 "via": "cinch-bindings' pypi route, call by call; the class built at run time from the descriptor "
                        "set (bench/routes.cinch)"},
-        "prost-shim": {"role": "rust", "package": "prost", "version": prost, "variant": "shim",
-                       "via": "competitors' hand-written C ABI (cmp_prost_*), the loop in Rust"},
-        "upb-shim": {"role": "python", "package": "protobuf", "version": protobuf, "variant": "shim",
-                     "via": "competitors' hand-written C ABI, CPython embedded by pyo3, the loop in Python"},
     }
 
 
@@ -82,9 +77,8 @@ def main():
                   "then encoded 20,000 times; the answer sums the lengths and the last encoding's "
                   "bytes. All three libraries write identical bytes.")
     site = glob.glob(os.path.join(args.venv, "lib", "python3*", "site-packages"))
-    # The venv's site-packages reach both ways to Python: the shims' through
-    # CINCH_PROTOBUF_SITE, the route's embedded CPython through PYTHONPATH.
-    env = dict(os.environ, CINCH_PROTOBUF_SITE=site[0] if site else "", PYTHONPATH=site[0] if site else "")
+    # The venv's site-packages reach the route's embedded CPython through PYTHONPATH.
+    env = dict(os.environ, PYTHONPATH=site[0] if site else "")
     out = subprocess.run([args.exe], capture_output=True, text=True, check=False, env=env)
     if out.returncode:
         sys.exit(f"{args.exe} exited {out.returncode}: {out.stderr.strip()[-400:]}\n{out.stdout[-400:]}")

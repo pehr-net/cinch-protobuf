@@ -74,10 +74,9 @@ as a Python program reads it, so every field access is one crossing of the route
 builds upb's class inside each of its timed calls, a fraction of a millisecond, because Stage 3
 refuses the binding that would keep it across calls.
 
-`prost-shim` and `upb-shim` are the same two libraries through C-ABI functions in
-`competitors/`, the loop inside one call, CPython embedded by pyo3. They are variants, which the
-tables leave out, kept for this one record to show what the routes cost: about the same for
-prost, about three times the time for upb's field-by-field read.
+The record of 2026-12-23T1527 also timed both libraries through hand-written C-ABI shims, as
+variants: prost cost about the same either way, and upb's field-by-field read through the route
+about three times the shim's, which looped inside Python.
 
 The newest run, rendered from the newest record in `bench/results/` by
 `uv run ../private-runner/portbench/render.py .` after `python3 infra/run.py --compare`

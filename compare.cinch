@@ -1,9 +1,7 @@
 -- | cinch-protobuf against the libraries it competes with, in one process: prost, the Rust
 -- runtime, and Google's Python runtime on upb, called the way a Rust or Python program calls
--- this library, through cinch-bindings' `crates` and `pypi` routes (bench/routes.cinch). The
--- same two are also reached through the C-ABI shims competitors/ writes by hand (`prost-shim`,
--- `upb-shim`), so the routes' cost is measured against them. Built on Stage 3 with both routes
--- and routes/crates, and run by `python3 infra/run.py --compare`. cinch-flatbuffers'
+-- this library, through cinch-bindings' `crates` and `pypi` routes (bench/routes.cinch).
+-- Built on Stage 3 with both routes and routes/crates, and run by `python3 infra/run.py --compare`. cinch-flatbuffers'
 -- compare.cinch, its pattern copied.
 --
 -- Three cases on bench.Order (bench/bench.proto), the bytes prost encodes for the example
@@ -21,13 +19,14 @@
 --
 -- Prints one line per case, library and round: case, library, nanoseconds, answer.
 -- The rounds interleave the libraries, so a disturbance on the machine reaches all of them.
--- CPython starts and imports the runtime before the first round. The shim builds upb's class
--- then; the route builds it inside each of its timed calls, a fraction of a millisecond, since
--- Stage 3 refuses the binding that would keep it across calls (bench/routes.cinch, `upb-run`).
+-- CPython starts and imports the runtime before the first round, when the route checks it
+-- is upb. The route builds upb's class inside each of its timed calls, a fraction of a
+-- millisecond, since Stage 3 refuses the binding that would keep it across calls
+-- (bench/routes.cinch, `upb-run`).
 -- The input is also written to gen/order.bin, for bench/profile.cinch.
 --
--- Exit status: 0 done; 2 the descriptor set or the input is missing; 3 the Python runtime
--- could not be started, by either way, or is not upb. A library that fails prints its answer as the most negative I64.
+-- Exit status: 0 done; 2 the descriptor set or the input is missing; 3 the Python runtime is
+-- not upb. A library that fails prints its answer as the most negative I64.
 
 import bench/order
 import bench/routes
@@ -43,11 +42,6 @@ import tests/check (i64-text)
 
 
 foreign import ccall "cinch_clock_monotonic_ns" now-ns: [IO] I64
-foreign import ccall "cmp_prost_read" raw-prost-read: I64 -> I64 -> I64 -> [IO] I64
-foreign import ccall "cmp_prost_write" raw-prost-write: I64 -> I64 -> I64 -> [IO] I64
-foreign import ccall "cmp_python_start" raw-python-start: I64 -> I64 -> [IO] I64
-foreign import ccall "cmp_upb_read" raw-upb-read: I64 -> I64 -> I64 -> [IO] I64
-foreign import ccall "cmp_upb_write" raw-upb-write: I64 -> I64 -> I64 -> [IO] I64
 
 -- | The rounds run: the first warms the caches and the libraries' code.
 rounds-wanted: Nat
@@ -75,44 +69,17 @@ slurp path = do
         Err _ -> bytes-new 0
         Ok b -> b
 
--- | The shims' sides of each workload. One function per foreign import: Stage 3 calls
--- one only where it is named, with every argument. The buffer's length is read after the
--- call, so the bytes outlive it.
-shim-prost-read: Bytes -> [IO] I64
-shim-prost-read x = do
-  r <- raw-prost-read (bytes-data x) (bytes-len-i64 x) read-passes
-  if 0 <= bytes-len-i64 x then r else failed
-
-shim-prost-write: Bytes -> [IO] I64
-shim-prost-write x = do
-  r <- raw-prost-write (bytes-data x) (bytes-len-i64 x) write-count
-  if 0 <= bytes-len-i64 x then r else failed
-
-shim-upb-read: Bytes -> [IO] I64
-shim-upb-read x = do
-  r <- raw-upb-read (bytes-data x) (bytes-len-i64 x) read-passes
-  if 0 <= bytes-len-i64 x then r else failed
-
-shim-upb-write: Bytes -> [IO] I64
-shim-upb-write x = do
-  r <- raw-upb-write (bytes-data x) (bytes-len-i64 x) write-count
-  if 0 <= bytes-len-i64 x then r else failed
-
 -- | One call of the case `workload` by the library `name`; `set` is the descriptor set upb builds its class from.
 one: Pool -> I64 -> Bytes -> String -> String -> Bytes -> [IO] I64
 one pool t set workload name x =
   if workload == "encode" then
     (if name == "cinch-protobuf" then write-encoded pool t x (nat-of write-count)
       else if name == "prost" then prost-write x write-count
-      else if name == "upb" then upb-run set x 1 write-count
-      else if name == "prost-shim" then shim-prost-write x
-      else shim-upb-write x)
+      else upb-run set x 1 write-count)
   else (if name == "cinch-protobuf" then
           (if workload == "decode/trusted" then read-view x 0 (nat-of read-passes) else read-decoded pool t x 0 (nat-of read-passes))
       else if name == "prost" then prost-read x read-passes
-      else if name == "upb" then upb-run set x 0 read-passes
-      else if name == "prost-shim" then shim-prost-read x
-      else shim-upb-read x)
+      else upb-run set x 0 read-passes)
 
 timed: Pool -> I64 -> Bytes -> String -> String -> Bytes -> [IO] Unit
 timed pool t set workload name x = do
@@ -128,14 +95,10 @@ rounds pool t set k x =
       _ <- timed pool t set "decode/verified" "cinch-protobuf" x
       _ <- timed pool t set "decode/verified" "prost" x
       _ <- timed pool t set "decode/verified" "upb" x
-      _ <- timed pool t set "decode/verified" "prost-shim" x
-      _ <- timed pool t set "decode/verified" "upb-shim" x
       _ <- timed pool t set "decode/trusted" "cinch-protobuf" x
       _ <- timed pool t set "encode" "cinch-protobuf" x
       _ <- timed pool t set "encode" "prost" x
       _ <- timed pool t set "encode" "upb" x
-      _ <- timed pool t set "encode" "prost-shim" x
-      _ <- timed pool t set "encode" "upb-shim" x
       rounds pool t set (k - 1) x
 
 -- | `b` written to `path`, replacing it.
@@ -164,8 +127,4 @@ main = do
     None -> 2
     Some pool -> do
       let t = pool-message-named pool "bench.Order"
-      let path = string-to-bytes "gen/bench.pb"
-      started <- raw-python-start (bytes-data path) (bytes-len-i64 path)
-      if t < 0 || eq-i64 (bytes-len-i64 x) 0 then 2
-        else if eq-i64 started 0 then with-upb pool t set x
-        else 3
+      if t < 0 || eq-i64 (bytes-len-i64 x) 0 then 2 else with-upb pool t set x

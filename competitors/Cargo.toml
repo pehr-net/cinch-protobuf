@@ -1,11 +1,7 @@
 # prost's side of cinch-protobuf's bench: the bench message's structs, derived with prost's macros,
-# and the few plain Rust functions a Rust program would write around prost (src/lib.rs). As an
-# rlib, a dependency of routes/crates, through which compare.cinch calls prost by cinch-bindings'
-# `crates` route. As a shared library, the hand-written C-ABI shims the route is measured
-# against, prost and Google's Python runtime on upb through an embedded CPython: built on the VM
-# only, since a Cinch program's runtime is itself a Rust static library and two in one link both
-# define Rust's allocator; the program finds it at run time through its rpath.
-# cinch-flatbuffers' competitors/Cargo.toml, its pattern copied.
+# and the few plain Rust functions a Rust program would write around prost (src/lib.rs). A
+# dependency of routes/crates, through which compare.cinch calls prost by cinch-bindings'
+# `crates` route.
 [package]
 name = "protobuf-competitors"
 version = "0.1.0"
@@ -17,19 +13,8 @@ publish = false
 
 [lib]
 name = "protobuf_competitors"
-crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 # Apache-2.0. The Rust protobuf runtime; its derive macro builds the codec from the structs in
 # src/lib.rs inside the compiler, as `#[derive]` does, with nothing written to disk.
 prost = "=0.14.6"
-# MIT OR Apache-2.0. CPython, embedded, to call Python's protobuf runtime in the same process.
-# A binding over C, since CPython is C. Pinned as cinch-flatbuffers pins it, which shares the VM.
-pyo3 = { version = "=0.30.1", features = ["auto-initialize"] }
-
-# A panic must never unwind into Cinch, which cannot take one across the C ABI.
-[profile.dev]
-panic = "abort"
-
-[profile.release]
-panic = "abort"

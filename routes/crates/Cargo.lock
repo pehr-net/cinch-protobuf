@@ -111,7 +111,6 @@ name = "protobuf-competitors"
 version = "0.1.0"
 dependencies = [
  "prost",
- "pyo3",
 ]
 
 [[package]]
