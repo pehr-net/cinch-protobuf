@@ -39,8 +39,8 @@ failure list, so every case it sends counts:
 | Text format | 0 | 909 | 0 |
 
 The skipped cases are those whose input or output is JSON or text format (2026-12-23, Stage 3
-`--opt 2` and `--opt 0` both). `--conformance` prints the runner's summary and the path of
-its full report.
+`--opt 2` and `--opt 0` both). `run.py conformance` prints the runner's summary and brings
+its full report back to `scratch/conformance/runner.txt`.
 
 ## Speed
 
