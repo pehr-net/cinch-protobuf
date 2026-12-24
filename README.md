@@ -43,6 +43,10 @@ requires every program under `proofs/false/` to be refused.
 
 The rest of the set is excluded, each with its reason in `port.json`. No lemma is assumed.
 
+What the proofs rest on, and what the library can touch or be touched by, is `port.json`'s
+`environment` (cinch-ports, "Environment"). A message keeps spans of its input, so a caller lending
+memory must leave it unchanged for as long as the message is used.
+
 ## Conformance
 
 The `conformance_test_runner` from protobuf v37.1, built on the VM, drives `testee.cinch`

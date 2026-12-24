@@ -20,6 +20,40 @@
   "profile": {"help": "callgrind over profile.cinch, this library alone; the top of the annotation printed",
               "sandbox": "build", "script": "steps/profile.sh"}
  },
+ "environment": {
+  "trusted-base": {
+   "obligation-generation": {"relied_on_by": "every claim"},
+   "arithmetic-checker": {"relied_on_by": ["parser/bounds", "parser/no-fault", "parser/terminates", "parser/bounded-resources"]},
+   "bit-vector-checker": {"relied_on_by": ["parser/round-trip"]},
+   "sat-checker": {"not_relied_on": "the port has no primitive body of its own"},
+   "core-recheck": {"relied_on_by": "every claim"},
+   "compiler-build": {"relied_on_by": "every claim"},
+   "lowering": {"relied_on_by": "every claim"},
+   "runtime": {"relied_on_by": "every claim"},
+   "declared-preconditions": {"relied_on_by": ["parser/bounds", "parser/no-fault"]},
+   "foreign-code": {"not_relied_on": "effects/foreign-listed holds with an empty list"},
+   "memory": {"assumed": "memory suffices: running out is outside every claim", "relied_on_by": "every claim", "tested": "nothing", "note": "no call takes a limit: what a decode keeps grows with its input"},
+   "stack": {"assumed": "the stack holds 101 nested calls of the decoder and the encoder: running out is outside the claim", "relied_on_by": ["parser/no-fault"], "tested": "tests/message.cinch decodes and encodes messages and groups nested 100 deep; nothing measures the stack a level takes"},
+   "varint-loops": {"assumed": "wire's varint loops take the proved steps in order, a byte stored is the byte loaded, and the fixed-width loads and stores compute the expressions the lemmas restate", "relied_on_by": ["parser/round-trip"], "tested": "tests/wire.cinch, both edges of every varint length, and the conformance suite"},
+   "platform": {"assumed": "64-bit Linux", "relied_on_by": "every claim", "tested": "the test suite and conformance, on the test machines only"}
+  },
+  "isolation": {
+   "files": {"excluded_by": ["effects/pure-core"]},
+   "standard-streams": {"excluded_by": ["effects/pure-core"]},
+   "network": {"excluded_by": ["effects/pure-core"]},
+   "environment-variables": {"excluded_by": ["effects/pure-core"]},
+   "processes": {"excluded_by": ["effects/pure-core"]},
+   "clock": {"excluded_by": ["effects/pure-core"]},
+   "randomness": {"excluded_by": ["effects/pure-core"]},
+   "raw-memory": {"excluded_by": ["effects/pure-core"]},
+   "foreign-calls": {"excluded_by": ["effects/foreign-listed"], "not_shown": "the runtime built-ins the standard library uses, which the list leaves out"},
+   "caller-buffers": {"open": "protobuf/wire's cursors, stores and writers write into the Bytes the caller passes, by design. Read from the source, decode, encode and the view write only into buffers they allocate, and no type can say so", "not_shown": "that decoding leaves its input as it was"},
+   "input-changed-by-task": {"open": "no claim here covers it. Cinch is reported to refuse handing one Bytes to two tasks (DEFLATE's trial, cinch-compression); not tried with this port", "not_shown": "a decoded message keeps spans of its input, so the time a change matters lasts as long as the message"},
+   "input-changed-by-foreign-code": {"open": "no Cinch proof can see it: a caller lending memory must keep it unchanged while a message decoded from it is in use", "not_shown": "a string's UTF-8 is checked when it is decoded and its bytes are read again by whoever uses it, so a change could give text never checked; each read is still tested against the length"},
+   "input-changed-by-another-process": {"open": "a caller can lend a mapped file, and must keep it unchanged while a message decoded from it is in use", "not_shown": "a string's UTF-8 is checked when it is decoded and its bytes are read again by whoever uses it, so a change could give text never checked; each read is still tested against the length"},
+   "memory-exhaustion": {"open": "the runtime stops the program with exit code 73", "not_shown": "how much memory a call needs"}
+  }
+ },
  "proofs": {
   "effects/pure-core": {
    "claim": "no export of protobuf/wire, view, message or schema has an effect in its type, and the source of every module they reach, the standard library apart, holds no foreign import, no prim and no axiom. A store into a Bytes, the caller's included, shows in no type, so this says nothing of it",
