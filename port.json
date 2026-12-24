@@ -46,7 +46,7 @@
    "proved": ["protobuf/wire.cinch", "protobuf/view.cinch", "protobuf/schema.cinch", "protobuf/message.cinch"],
    "false": "proofs/false/parser-bounds"},
   "parser/no-fault": {
-   "claim": "no trap is reachable from any input in protobuf/wire, view, schema and message: every nat/from-i64 carries its 0 <= x evidence, nothing divides, and every shift and sum is a total wrapping form; running out of memory is outside the claim",
+   "claim": "no trap is reachable from any input in protobuf/wire, view, schema and message: every nat/from-i64 carries its 0 <= x evidence, nothing divides, and every shift and sum is a total wrapping form; running out of memory or stack is outside the claim",
    "check": "proofs/parser-check.cinch",
    "proved": ["protobuf/wire.cinch", "protobuf/view.cinch", "protobuf/schema.cinch", "protobuf/message.cinch"],
    "false": "proofs/false/parser-no-fault"},
@@ -58,7 +58,7 @@
   "parser/verify-implies-safe-read": {"excluded": "decoding is one pass that checks as it reads: there is no separate validator whose verdict a reader relies on, and every reader checks its own bounds"},
   "parser/validator-matches-spec": {"excluded": "no spec of the wire format written apart from the code; acceptance rests on protobuf's own conformance suite"},
   "parser/round-trip": {
-   "claim": "for each scalar wire type, decoding what the encoder writes gives the value back: varints of every length from 1 to 10 bytes over all of I64, zigzag, int32, uint32 and sint32 in their ranges, fixed32 and fixed64; each lemma is over the per-byte functions wire's own loops call, and no lemma is assumed",
+   "claim": "for each scalar wire type, decoding what the encoder writes gives the value back: varints of every length from 1 to 10 bytes over all of I64, zigzag, int32, uint32 and sint32 in their ranges, fixed32 and fixed64; the varint, zigzag and 32-bit lemmas are over wire's own functions, the fixed32 and fixed64 ones over the same expressions restated, not over its loads and stores; no lemma is assumed",
    "status": "partial",
    "tested": "that the loops take these steps in order and that a byte stored is the byte loaded (tests/wire.cinch at both edges of every varint length); whole messages, strings and packed fields rest on the conformance suite, whose answers are decoded and encoded again",
    "check": "proofs/round-trip-check.cinch",
@@ -73,7 +73,7 @@
   "parser/bounded-resources": {
    "claim": "recursion is bounded whatever the input: a message's parse starts with at most 101 levels and a group's skip with at most 100, each a precondition every call discharges, and each nested level takes one fewer",
    "status": "partial",
-   "tested": "that messages and unknown groups share one limit of 100, as protobuf's do (tests/message.cinch); and by reading, not proved: a decode keeps at most one list entry, of a fixed size, per input byte, and copies no string or bytes",
+   "tested": "that messages and unknown groups share one limit of 100, as protobuf's do (tests/message.cinch); and by reading, not proved: a decode keeps at most one list entry, of a fixed size, per input byte, and copies no string or bytes of the input; an undeclared number in a packed closed enum is encoded again into a buffer of at most 20 bytes",
    "check": "proofs/parser-check.cinch",
    "proved": ["protobuf/wire.cinch", "protobuf/view.cinch", "protobuf/schema.cinch", "protobuf/message.cinch"],
    "false": "proofs/false/parser-bounded-resources"}

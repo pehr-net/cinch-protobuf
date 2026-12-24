@@ -36,7 +36,7 @@ requires every program under `proofs/false/` to be refused.
 | Property | Stated |
 | --- | --- |
 | Every byte access in bounds | Yes |
-| No trap reachable from any input | Yes; running out of memory is outside it |
+| No trap reachable from any input | Yes; running out of memory or stack is outside it |
 | Termination on every input | Yes, by levels of nesting left, then fields left |
 | Bounded resources | In part: recursion depth is proved, that messages and unknown groups share one limit of 100 is tested, and memory in proportion to the input is argued, not proved |
 | Decode after encode is the identity | In part: proved for each scalar wire type's bytes (`proofs/round-trip-check.cinch`); that the loops apply those steps in order is tested, and so are whole messages |
