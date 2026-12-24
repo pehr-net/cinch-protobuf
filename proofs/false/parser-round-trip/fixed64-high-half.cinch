@@ -1,0 +1,18 @@
+-- | False round-trip: `load-le64` putting the high half 31 places up, not 32.
+
+import data/core
+import data/machine
+
+shr-logical: I64 -> I64 -> I64
+shr-logical v k =
+  let mask = wrapping-sub-i64 (wrapping-shl-i64 1 (wrapping-i64-to-u32 (wrapping-sub-i64 64 k))) 1 in
+  bit-and-i64 (wrapping-shr-i64 v (wrapping-i64-to-u32 k)) mask
+
+word: I64 -> I64
+word v = u32-to-i64 (wrapping-i64-to-u32 v)
+
+proof fixed64-back: (v: I64) -> bit-or-i64 (word v) (wrapping-shl-i64 (word (shr-logical v 32)) (wrapping-i64-to-u32 31)) == v
+fixed64-back v = by bv_decide
+
+main: Unit -> Int
+main _ = 0

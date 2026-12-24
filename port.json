@@ -38,8 +38,18 @@
    "false": "proofs/false/parser-terminates"},
   "parser/verify-implies-safe-read": {"excluded": "decoding is one pass that checks as it reads: there is no separate validator whose verdict a reader relies on, and every reader checks its own bounds"},
   "parser/validator-matches-spec": {"excluded": "no spec of the wire format written apart from the code; acceptance rests on protobuf's own conformance suite"},
-  "parser/round-trip": {"excluded": "not proved: tested by the conformance suite's binary cases, whose answers are decoded and encoded again"},
-  "parser/non-malleable": {"excluded": "protobuf claims no deterministic encoding: fields may come in any order and varints may be overlong"},
+  "parser/round-trip": {
+   "claim": "for each scalar wire type, decoding what the encoder writes gives the value back: varints of every length from 1 to 10 bytes over all of I64, zigzag, int32, uint32 and sint32 in their ranges, fixed32 and fixed64; each lemma is over the per-byte functions wire's own loops call, and no lemma is assumed",
+   "status": "partial",
+   "tested": "that the loops take these steps in order and that a byte stored is the byte loaded (tests/wire.cinch at both edges of every varint length); whole messages, strings and packed fields rest on the conformance suite, whose answers are decoded and encoded again",
+   "check": "proofs/round-trip-check.cinch",
+   "proved": [
+    "protobuf/wire.cinch",
+    "proofs/round-trip-check.cinch"
+   ],
+   "false": "proofs/false/parser-round-trip"
+  },
+  "parser/non-malleable": {"excluded": "it does not hold for Protocol Buffers, by design: a varint may be padded with continuation bytes (01 and 81 00 are both 1), fields may come in any order, a singular field may be repeated with the last value winning, a repeated scalar may be packed or not, and unknown fields are kept as they came. The format promises no canonical encoding, and a parser that refused these would refuse valid messages; so equal messages are never to be judged by equal bytes, as in a signature or a cache key"},
   "parser/single-fetch": {"excluded": "the input is a Bytes this process owns, never shared during a call; a decoded string is a span of it, read again by whoever uses it"},
   "parser/bounded-resources": {
    "claim": "recursion is bounded whatever the input: a message's parse starts with at most 101 levels and a group's skip with at most 100, each a precondition every call discharges, and each nested level takes one fewer",

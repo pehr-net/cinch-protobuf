@@ -64,7 +64,8 @@ t-nesting p =
     (Cons (expect-true "100 unknown groups" (keeps p (times 100 in-group e)))
     (Cons (expect-true "101 unknown groups refused" (not (decodes p (times 101 in-group e))))
     (Cons (expect-true "50 groups in 50 messages" (keeps p (times 50 in-message (times 50 in-group e))))
-    (Cons (expect-true "51 groups in 50 messages refused" (not (decodes p (times 50 in-message (times 51 in-group e))))) Nil))))))
+    (Cons (expect-true "51 groups in 50 messages refused" (not (decodes p (times 50 in-message (times 51 in-group e)))))
+    (Cons (expect-true "100 groups in 99 messages refused" (not (decodes p (times 99 in-message (times 100 in-group e))))) Nil)))))))
 
 -- | Field 14, a string, claiming 100 bytes with none of them there.
 cut-short: Unit -> Bytes

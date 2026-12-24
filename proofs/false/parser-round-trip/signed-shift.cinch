@@ -1,0 +1,17 @@
+-- | False round-trip: the encoder shifting with the sign, so a negative value is never
+-- used up and its tenth byte is not 1.
+
+import data/core
+import data/machine
+
+rest: I64 -> I64
+rest v = wrapping-shr-i64 v (wrapping-i64-to-u32 7)
+
+rest3: I64 -> I64
+rest3 v = rest (rest (rest v))
+
+proof ten-suffice: (v: I64) -> le-i64 0 (rest3 (rest3 (rest3 v))) == True
+ten-suffice v = by bv_decide
+
+main: Unit -> Int
+main _ = 0

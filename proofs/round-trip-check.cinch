@@ -1,0 +1,161 @@
+-- | The check of cinch-protobuf's parser/round-trip (port.json "proofs"): decoding what the
+-- encoder writes gives the value back, for each scalar wire type, stated over the functions
+-- protobuf/wire's own loops call for each byte. Building it discharges every lemma below or
+-- fails. What links them, that the loops take these steps in order and that a byte stored is
+-- the byte loaded, is by construction and tested (tests/wire.cinch, the conformance suite).
+-- Run, it writes and reads one varint and exits 0 when it comes back.
+
+import data/bytes as bytes
+import data/core
+import data/machine (bit-and-i64)
+import protobuf/wire (cursor-new, low32, low32-signed, read-varint, shr-logical, varint-add, varint-more, write-varint, zigzag-decode, zigzag-encode)
+
+-- Varints ---------------------------------------------------------------------
+-- The encoder writes `varint-more v` and goes on with `rest1 v` until what is left is 0 to 127,
+-- which it writes as it is. The decoder takes seven bits of each byte, seven places further up
+-- each time, until a byte below 128. One lemma per length, 1 to 10, under the encoder's own
+-- test to stop: the bytes it wrote decode to `v`.
+
+-- | What is left of `v` after one byte; `restN`, after N.
+rest1: I64 -> I64
+rest1 v = shr-logical v 7
+
+rest2: I64 -> I64
+rest2 v = rest1 (rest1 v)
+
+rest3: I64 -> I64
+rest3 v = rest1 (rest2 v)
+
+rest4: I64 -> I64
+rest4 v = rest1 (rest3 v)
+
+rest5: I64 -> I64
+rest5 v = rest1 (rest4 v)
+
+rest6: I64 -> I64
+rest6 v = rest1 (rest5 v)
+
+rest7: I64 -> I64
+rest7 v = rest1 (rest6 v)
+
+rest8: I64 -> I64
+rest8 v = rest1 (rest7 v)
+
+rest9: I64 -> I64
+rest9 v = rest1 (rest8 v)
+
+-- | `takeN`: what the decoder holds after N bytes.
+take1: I64 -> I64
+take1 a = bit-and-i64 a 127
+
+take2: I64 -> I64 -> I64
+take2 a b = varint-add (take1 a) b 7
+
+take3: I64 -> I64 -> I64 -> I64
+take3 a b c = varint-add (take2 a b) c 14
+
+take4: I64 -> I64 -> I64 -> I64 -> I64
+take4 a b c d = varint-add (take3 a b c) d 21
+
+take5: I64 -> I64 -> I64 -> I64 -> I64 -> I64
+take5 a b c d e = varint-add (take4 a b c d) e 28
+
+take6: I64 -> I64 -> I64 -> I64 -> I64 -> I64 -> I64
+take6 a b c d e f = varint-add (take5 a b c d e) f 35
+
+take7: I64 -> I64 -> I64 -> I64 -> I64 -> I64 -> I64 -> I64
+take7 a b c d e f g = varint-add (take6 a b c d e f) g 42
+
+take8: I64 -> I64 -> I64 -> I64 -> I64 -> I64 -> I64 -> I64 -> I64
+take8 a b c d e f g h = varint-add (take7 a b c d e f g) h 49
+
+take9: I64 -> I64 -> I64 -> I64 -> I64 -> I64 -> I64 -> I64 -> I64 -> I64
+take9 a b c d e f g h i = varint-add (take8 a b c d e f g h) i 56
+
+take10: I64 -> I64 -> I64 -> I64 -> I64 -> I64 -> I64 -> I64 -> I64 -> I64 -> I64
+take10 a b c d e f g h i j = varint-add (take9 a b c d e f g h i) j 63
+
+-- A byte with more to follow is one the decoder goes on from, and survives being stored as a byte.
+proof more-goes-on: (v: I64) -> lt-i64 (varint-more v) 128 == False
+more-goes-on v = by bv_decide
+
+proof more-is-a-byte: (v: I64) -> u8-to-i64 (wrapping-i64-to-u8 (varint-more v)) == varint-more v
+more-is-a-byte v = by bv_decide
+
+proof last-is-a-byte: (v: I64) -> (lo: le-i64 0 v == True) -> (hi: lt-i64 v 128 == True) -> u8-to-i64 (wrapping-i64-to-u8 v) == v
+last-is-a-byte v lo hi = by bv_decide
+
+proof varint-1: (v: I64) -> (lo: le-i64 0 v == True) -> (hi: lt-i64 v 128 == True) -> take1 v == v
+varint-1 v lo hi = by bv_decide
+
+proof varint-2: (v: I64) -> (lo: le-i64 0 (rest1 v) == True) -> (hi: lt-i64 (rest1 v) 128 == True) -> take2 (varint-more v) (rest1 v) == v
+varint-2 v lo hi = by bv_decide
+
+proof varint-3: (v: I64) -> (lo: le-i64 0 (rest2 v) == True) -> (hi: lt-i64 (rest2 v) 128 == True) -> take3 (varint-more v) (varint-more (rest1 v)) (rest2 v) == v
+varint-3 v lo hi = by bv_decide
+
+proof varint-4: (v: I64) -> (lo: le-i64 0 (rest3 v) == True) -> (hi: lt-i64 (rest3 v) 128 == True) -> take4 (varint-more v) (varint-more (rest1 v)) (varint-more (rest2 v)) (rest3 v) == v
+varint-4 v lo hi = by bv_decide
+
+proof varint-5: (v: I64) -> (lo: le-i64 0 (rest4 v) == True) -> (hi: lt-i64 (rest4 v) 128 == True) -> take5 (varint-more v) (varint-more (rest1 v)) (varint-more (rest2 v)) (varint-more (rest3 v)) (rest4 v) == v
+varint-5 v lo hi = by bv_decide
+
+proof varint-6: (v: I64) -> (lo: le-i64 0 (rest5 v) == True) -> (hi: lt-i64 (rest5 v) 128 == True) -> take6 (varint-more v) (varint-more (rest1 v)) (varint-more (rest2 v)) (varint-more (rest3 v)) (varint-more (rest4 v)) (rest5 v) == v
+varint-6 v lo hi = by bv_decide
+
+proof varint-7: (v: I64) -> (lo: le-i64 0 (rest6 v) == True) -> (hi: lt-i64 (rest6 v) 128 == True) -> take7 (varint-more v) (varint-more (rest1 v)) (varint-more (rest2 v)) (varint-more (rest3 v)) (varint-more (rest4 v)) (varint-more (rest5 v)) (rest6 v) == v
+varint-7 v lo hi = by bv_decide
+
+proof varint-8: (v: I64) -> (lo: le-i64 0 (rest7 v) == True) -> (hi: lt-i64 (rest7 v) 128 == True) -> take8 (varint-more v) (varint-more (rest1 v)) (varint-more (rest2 v)) (varint-more (rest3 v)) (varint-more (rest4 v)) (varint-more (rest5 v)) (varint-more (rest6 v)) (rest7 v) == v
+varint-8 v lo hi = by bv_decide
+
+proof varint-9: (v: I64) -> (lo: le-i64 0 (rest8 v) == True) -> (hi: lt-i64 (rest8 v) 128 == True) -> take9 (varint-more v) (varint-more (rest1 v)) (varint-more (rest2 v)) (varint-more (rest3 v)) (varint-more (rest4 v)) (varint-more (rest5 v)) (varint-more (rest6 v)) (varint-more (rest7 v)) (rest8 v) == v
+varint-9 v lo hi = by bv_decide
+
+proof varint-10: (v: I64) -> (lo: le-i64 0 (rest9 v) == True) -> (hi: lt-i64 (rest9 v) 128 == True) -> take10 (varint-more v) (varint-more (rest1 v)) (varint-more (rest2 v)) (varint-more (rest3 v)) (varint-more (rest4 v)) (varint-more (rest5 v)) (varint-more (rest6 v)) (varint-more (rest7 v)) (varint-more (rest8 v)) (rest9 v) == v
+varint-10 v lo hi = by bv_decide
+
+-- Ten bytes always suffice: after nine, what is left is one bit.
+proof ten-suffice-low: (v: I64) -> le-i64 0 (rest9 v) == True
+ten-suffice-low v = by bv_decide
+
+proof ten-suffice-high: (v: I64) -> lt-i64 (rest9 v) 128 == True
+ten-suffice-high v = by bv_decide
+
+-- The kinds written as varints --------------------------------------------------
+
+proof zigzag-back: (v: I64) -> zigzag-decode (zigzag-encode v) == v
+zigzag-back v = by bv_decide
+
+-- sint32: the decoder keeps the low 32 bits of the varint before undoing the zigzag.
+proof sint32-back: (v: I64) -> (lo: le-i64 (-2147483648) v == True) -> (hi: lt-i64 v 2147483648 == True) -> low32-signed (zigzag-decode (low32 (zigzag-encode v))) == v
+sint32-back v lo hi = by bv_decide
+
+-- int32 and enum, a negative one written as ten bytes.
+proof int32-back: (v: I64) -> (lo: le-i64 (-2147483648) v == True) -> (hi: lt-i64 v 2147483648 == True) -> low32-signed v == v
+int32-back v lo hi = by bv_decide
+
+proof uint32-back: (v: I64) -> (lo: le-i64 0 v == True) -> (hi: lt-i64 v 4294967296 == True) -> low32 v == v
+uint32-back v lo hi = by bv_decide
+
+-- Fixed widths --------------------------------------------------------------------
+-- The encoder stores the low 32 bits, or all 64; the decoder loads 32 at a time.
+
+-- | The low 32 bits of `v`, as stored and loaded.
+word: I64 -> I64
+word v = u32-to-i64 (wrapping-i64-to-u32 v)
+
+proof fixed32-back: (v: I64) -> (lo: le-i64 0 v == True) -> (hi: lt-i64 v 4294967296 == True) -> word v == v
+fixed32-back v lo hi = by bv_decide
+
+proof sfixed32-back: (v: I64) -> (lo: le-i64 (-2147483648) v == True) -> (hi: lt-i64 v 2147483648 == True) -> low32-signed (word v) == v
+sfixed32-back v lo hi = by bv_decide
+
+proof fixed64-back: (v: I64) -> bit-or-i64 (word v) (wrapping-shl-i64 (word (shr-logical v 32)) (wrapping-i64-to-u32 32)) == v
+fixed64-back v = by bv_decide
+
+main: Unit -> Int
+main _ =
+  let b = bytes/new 10 in
+  let _ = write-varint b (cursor-new 0) (-300) in
+  if eq-i64 (read-varint b (cursor-new 0) 10) (-300) then 0 else 1

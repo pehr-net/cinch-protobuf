@@ -15,7 +15,7 @@ suite are authoritative: where this library disagrees with them, the bug is ours
 
 | Part | State | Checked by |
 | --- | --- | --- |
-| Wire primitives: varints (up to ten bytes, overlong tags refused), zigzag, fixed32 and fixed64, length-delimited spans, UTF-8 validation | Written | `tests/wire.cinch` (9 tests) and the conformance suite |
+| Wire primitives: varints (up to ten bytes, overlong tags refused), zigzag, fixed32 and fixed64, length-delimited spans, UTF-8 validation | Written | `tests/wire.cinch` (10 tests) and the conformance suite |
 | Descriptions as data: FileDescriptorSet to a pool of messages and enums, proto2, proto3 and editions (2023 and the unstable edition) with their features resolved per file, message, field and enum; extensions joined to the message they extend | Written | `tests/schema.cinch` (4 groups) on the conformance suite's own descriptor set |
 | Decoding into a message: every scalar kind, strings checked as UTF-8 where the features say so, packed and unpacked repeated fields either way, nested messages, groups, oneofs, closed enums (an undeclared number goes to the unknown fields), unknown fields kept byte for byte, at most 100 messages and groups nested, a range outside the buffer refused | Written | Conformance suite, binary; `tests/message.cinch` (2 groups) for the nesting limit and the range |
 | Encoding a message: presence and default rules, packed or not by the field's features, oneof last-member rule, merging of repeated occurrences of a singular message, unknown fields written back | Written | Conformance suite, binary |
@@ -39,6 +39,7 @@ requires every program under `proofs/false/` to be refused.
 | No trap reachable from any input | Yes; running out of memory is outside it |
 | Termination on every input | Yes, by levels of nesting left, then fields left |
 | Bounded resources | In part: recursion depth is proved, that messages and unknown groups share one limit of 100 is tested, and memory in proportion to the input is argued, not proved |
+| Decode after encode is the identity | In part: proved for each scalar wire type's bytes (`proofs/round-trip-check.cinch`); that the loops apply those steps in order is tested, and so are whole messages |
 
 The rest of the set is excluded, each with its reason in `port.json`. No lemma is assumed.
 
