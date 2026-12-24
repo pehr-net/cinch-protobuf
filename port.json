@@ -40,6 +40,7 @@
    "foreign": [],
    "false": "proofs/false/effects-foreign"
   },
+  "effects/bounded-writes": {"excluded": "protobuf/wire's store and write functions store into the Bytes the caller passes, and an interface does not say which Bytes a function writes into (cinch-patch-series friction 83); that every write is in bounds is parser/bounds"},
   "parser/bounds": {
    "claim": "every byte read, write and copy in protobuf/wire, view, schema and message is in bounds: each goes through wire's loads, stores and copy-bytes, whose guards discharge the data/bytes preconditions, over varints, tags, fixed values, length-delimited fields and what the encoder writes",
    "check": "proofs/parser-check.cinch",
