@@ -19,3 +19,7 @@ What lands here:
   `run.py profile` has built the programs; it prints instructions per call.
 - `probe/`: the reduced programs behind friction 55 and 56 (cinch-patch-series
   friction.md), `grow*` and `pair*`.
+- `p3prove.sh`: the measurements behind cinch-patch-series' 0048, for one `run.py --sh`:
+  the shipped field walk and the plain one (the series' `tests/0048/probe/plain.patch`,
+  copied to `tests/probe/` first), each built by the main lane's Stage 3 and by a Stage 3
+  tree with the series and 0048, with the suite, conformance and per-phase counts.
