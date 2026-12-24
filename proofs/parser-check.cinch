@@ -2,7 +2,7 @@
 -- Stage 3 checks protobuf/wire, view, schema and message whole: every byte access's bound,
 -- every partial operation's evidence, every loop's measure, and the depth every message and
 -- group is entered with. Run, it reads one varint and hands an empty input to each entry
--- point, and exits 0 when the varint is 300 and the empty inputs hold nothing.
+-- point, and exits 0 when the varint is 300, the scan stops and the empty inputs hold nothing.
 
 import data/array as array
 import data/bytes as bytes
@@ -18,6 +18,16 @@ import protobuf/wire
 one: Bool -> Int
 one ok = if ok then 1 else 0
 
+-- | The true twin of proofs/false/parser-terminates/empty-field.cinch, which lacks `1 <= n`:
+-- a scan over fields of one length byte each, stopping at a length of 0.
+#[decreases(lim - p)]
+fields-from: Bytes -> I64 -> I64 -> I64 -> I64
+fields-from b p lim got =
+  if 0 <= p && p < lim && p < bytes/len-i64 b && lim <= 2147483648 then
+      let n = u8-to-i64 (bytes/get-u8-at b p) in
+      if 1 <= n && n <= 255 then fields-from b (wrapping-add-i64 p n) lim (wrapping-add-i64 got 1) else got
+    else got
+
 main: [IO] Int
 main =
   let empty = bytes/new 0 in
@@ -32,5 +42,6 @@ main =
             Some _ -> False)
         + one (case decode none 0 empty 0 0 of
             None -> True
-            Some _ -> False) in
-  if n == 4 then 0 else 1
+            Some _ -> False)
+        + one (eq-i64 (fields-from b 0 2 0) 1) in
+  if n == 5 then 0 else 1

@@ -270,7 +270,8 @@ last-of hs fi got = case hs of
 -- ends. Otherwise every field scans the whole list for its hits. `s` below says
 -- which: a scan given `s` stops at the first hit of a later field.
 
--- | The bytes of `msg`, by its description in `pool`.
+-- | The bytes of `msg`, by its description in `pool`. A `VSpan` or `VRaw` its buffer does not
+-- hold is written as an empty one, and messages nested deeper than decoding takes as empty.
 encode: Pool -> Msg -> Bytes
 encode pool msg =
   let n = msg-size pool msg (max-depth + 1) in
@@ -296,7 +297,7 @@ unknown-size: List Hit -> I64 -> I64
 unknown-size w acc = case w of
   Nil -> acc
   Cons h rest -> unknown-size rest (case h.hval of
-    VRaw _ _ n -> wrapping-add-i64 acc n
+    VRaw src from n -> wrapping-add-i64 acc (held src from n)
     VInt _ -> acc
     VSpan _ _ _ -> acc
     VMsg _ -> acc)
@@ -363,10 +364,17 @@ framed-size f n =
   if f.fdelim then wrapping-add-i64 (wrapping-add-i64 (tag-size f.fnum) (tag-size f.fnum)) n
     else wrapping-add-i64 (wrapping-add-i64 (tag-size f.fnum) (varint-size n)) n
 
+-- | The bytes a span may be written with: `n` when `src` holds that many from `from`, else none.
+-- Decoding makes no other span; a caller building a `VSpan` or a `VRaw` can.
+held: Bytes -> I64 -> I64 -> I64
+held src from n = if 0 <= from && 0 <= n && n <= wrapping-sub-i64 (bytes/len-i64 src) from then n else 0
+
 -- | One scalar, string or bytes value with its tag.
 value-size: Field -> Val -> I64
 value-size f v = case v of
-  VSpan _ _ n -> wrapping-add-i64 (wrapping-add-i64 (tag-size f.fnum) (varint-size n)) n
+  VSpan src from given ->
+    let n = held src from given in
+    wrapping-add-i64 (wrapping-add-i64 (tag-size f.fnum) (varint-size n)) n
   VInt _ -> wrapping-add-i64 (tag-size f.fnum) (bare-size f v)
   VMsg _ -> 0
   VRaw _ _ _ -> 0
@@ -436,7 +444,7 @@ unknown-write w out c = case w of
   Nil -> ()
   Cons h rest ->
     let _ = (case h.hval of
-      VRaw src from n -> write-range out c src from n
+      VRaw src from n -> write-range out c src from (held src from n)
       VInt _ -> ()
       VSpan _ _ _ -> ()
       VMsg _ -> ()) in
@@ -504,7 +512,8 @@ length-before out c at n =
 
 value-write: Field -> Val -> Bytes -> Bytes -> Unit
 value-write f v out c = case v of
-  VSpan src from n ->
+  VSpan src from given ->
+    let n = held src from given in
     let _ = write-tag out c f.fnum 2 in
     let _ = write-varint out c n in
     write-range out c src from n
@@ -603,7 +612,7 @@ last-in s w i got = case w of
 is-default: Val -> Bool
 is-default v = case v of
   VInt x -> eq-i64 x 0
-  VSpan _ _ n -> eq-i64 n 0
+  VSpan src from n -> eq-i64 (held src from n) 0
   VMsg _ -> False
   VRaw _ _ _ -> False
 
