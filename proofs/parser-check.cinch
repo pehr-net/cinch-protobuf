@@ -1,0 +1,36 @@
+-- | The check of cinch-protobuf's parser proof set (port.json "proofs"). Building it with
+-- Stage 3 checks protobuf/wire, view, schema and message whole: every byte access's bound,
+-- every partial operation's evidence, every loop's measure, and the depth every message and
+-- group is entered with. Run, it reads one varint and hands an empty input to each entry
+-- point, and exits 0 when the varint is 300 and the empty inputs hold nothing.
+
+import data/array as array
+import data/bytes as bytes
+import data/core
+import data/list as list
+import data/option as option
+import protobuf/message
+import protobuf/schema
+import protobuf/view
+import protobuf/wire
+
+-- | 1 when `ok`, else 0.
+one: Bool -> Int
+one ok = if ok then 1 else 0
+
+main: [IO] Int
+main =
+  let empty = bytes/new 0 in
+  let b = bytes/new 2 in
+  let _ = store-u8 b 0 172 in
+  let _ = store-u8 b 1 2 in
+  let none = Pool { pmsgs = array/from-list Nil, penums = array/from-list Nil } in
+  let n = one (eq-i64 (read-varint b (cursor-new 0) 2) 300)
+        + one (is-empty (field-spans empty 0 0 1))
+        + one (case pool-load empty of
+            None -> True
+            Some _ -> False)
+        + one (case decode none 0 empty 0 0 of
+            None -> True
+            Some _ -> False) in
+  if n == 4 then 0 else 1

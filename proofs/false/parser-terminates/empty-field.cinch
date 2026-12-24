@@ -1,0 +1,16 @@
+-- | False terminates: protobuf/view.cinch's scan of a message with the bytes left as its measure
+-- and a field's length believed, so a field of length 0 or less is met again for ever.
+
+import data/bytes as bytes
+import data/core
+
+#[decreases(lim - p)]
+fields-from: Bytes -> I64 -> I64 -> I64 -> I64
+fields-from b p lim got =
+  if 0 <= p && p < lim && p < bytes/len-i64 b then
+      let n = u8-to-i64 (bytes/get-u8-at b p) in
+      fields-from b (wrapping-add-i64 p n) lim (wrapping-add-i64 got 1)
+    else got
+
+main: [IO] Int
+main = if eq-i64 (fields-from (bytes/new 0) 0 0 0) 0 then 0 else 1

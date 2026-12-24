@@ -1,7 +1,7 @@
 {
  "port": "cinch-protobuf",
  "ship": ["port.json", "steps", "upstream.json", "main.cinch", "testee.cinch", "compare.cinch", "profile.cinch",
-          "protobuf", "tests", "conformance", "bench",
+          "protobuf", "tests", "proofs", "conformance", "bench",
           "competitors/Cargo.toml", "competitors/src", "routes/crates/Cargo.toml", "routes/crates/Cargo.lock"],
  "sources": {"cinch-bindings": {"ship": ["project"]}},
  "steps": {
@@ -19,6 +19,35 @@
               "bring_back": [{"from": "record.json", "to": "bench/results/", "as": "record"}]},
   "profile": {"help": "callgrind over profile.cinch, this library alone; the top of the annotation printed",
               "sandbox": "build", "script": "steps/profile.sh"}
+ },
+ "proofs": {
+  "parser/bounds": {
+   "claim": "every byte read, write and copy in protobuf/wire, view, schema and message is in bounds: each goes through wire's loads, stores and copy-bytes, whose guards discharge the data/bytes preconditions, over varints, tags, fixed values, length-delimited fields and what the encoder writes",
+   "check": "proofs/parser-check.cinch",
+   "proved": ["protobuf/wire.cinch", "protobuf/view.cinch", "protobuf/schema.cinch", "protobuf/message.cinch"],
+   "false": "proofs/false/parser-bounds"},
+  "parser/no-fault": {
+   "claim": "no trap is reachable from any input in protobuf/wire, view, schema and message: every nat/from-i64 carries its 0 <= x evidence, nothing divides, and every shift and sum is a total wrapping form; running out of memory is outside the claim",
+   "check": "proofs/parser-check.cinch",
+   "proved": ["protobuf/wire.cinch", "protobuf/view.cinch", "protobuf/schema.cinch", "protobuf/message.cinch"],
+   "false": "proofs/false/parser-no-fault"},
+  "parser/terminates": {
+   "claim": "every loop and recursion in protobuf/wire, view, schema and message terminates on every input, by a measure the checker proves: levels of nesting left, then fields left, for messages and groups; varint bytes left; string bytes left; list elements left",
+   "check": "proofs/parser-check.cinch",
+   "proved": ["protobuf/wire.cinch", "protobuf/view.cinch", "protobuf/schema.cinch", "protobuf/message.cinch"],
+   "false": "proofs/false/parser-terminates"},
+  "parser/verify-implies-safe-read": {"excluded": "decoding is one pass that checks as it reads: there is no separate validator whose verdict a reader relies on, and every reader checks its own bounds"},
+  "parser/validator-matches-spec": {"excluded": "no spec of the wire format written apart from the code; acceptance rests on protobuf's own conformance suite"},
+  "parser/round-trip": {"excluded": "not proved: tested by the conformance suite's binary cases, whose answers are decoded and encoded again"},
+  "parser/non-malleable": {"excluded": "protobuf claims no deterministic encoding: fields may come in any order and varints may be overlong"},
+  "parser/single-fetch": {"excluded": "the input is a Bytes this process owns, never shared during a call; a decoded string is a span of it, read again by whoever uses it"},
+  "parser/bounded-resources": {
+   "claim": "recursion is bounded whatever the input: a message's parse starts with at most 101 levels and a group's skip with at most 100, each a precondition every call discharges, and each nested level takes one fewer",
+   "status": "partial",
+   "tested": "that messages and unknown groups share one limit of 100, as protobuf's do (tests/message.cinch); and by reading, not proved: a decode keeps at most one list entry, of a fixed size, per input byte, and copies no string or bytes",
+   "check": "proofs/parser-check.cinch",
+   "proved": ["protobuf/wire.cinch", "protobuf/view.cinch", "protobuf/schema.cinch", "protobuf/message.cinch"],
+   "false": "proofs/false/parser-bounded-resources"}
  },
  "benches": {"compare": {
   "subject": "decode and encode a 3 KB Protocol Buffers message (bench.Order)",

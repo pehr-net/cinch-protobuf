@@ -1,0 +1,11 @@
+-- | False bounds: protobuf/wire.cinch's `read-varint` trusting `lim`, the message's claimed
+-- end, instead of the buffer's own length for the byte it loads.
+
+import data/bytes as bytes
+import data/core
+
+first-byte: Bytes -> I64 -> I64 -> I64
+first-byte b p lim = if 0 <= p && p < lim then u8-to-i64 (bytes/get-u8-at b p) else 0
+
+main: [IO] Int
+main = if eq-i64 (first-byte (bytes/new 4) 0 4) 0 then 0 else 1

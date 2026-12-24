@@ -1,0 +1,90 @@
+-- | The decoder's own limits: how deep messages and groups may nest, and a range
+-- the buffer does not hold. The conformance suite covers the wire's other rules.
+
+import data/bytes as bytes
+import data/core
+import data/list as list
+import data/nat as nat
+import data/option as option
+import protobuf/message
+import protobuf/schema
+import protobuf/view
+import protobuf/wire
+import tests/check
+
+export message-tests
+
+type3: Pool -> I64
+type3 p = pool-message-named p "protobuf_test_messages.proto3.TestAllTypesProto3"
+
+-- | `body` as the value of TestAllTypesProto3.recursive_message (field 27).
+in-message: Bytes -> Bytes
+in-message body =
+  let n = bytes/len-i64 body in
+  let out = bytes/new (nat-of (wrapping-add-i64 (wrapping-add-i64 (tag-size 27) (varint-size n)) n)) in
+  let c = cursor-new 0 in
+  let _ = write-tag out c 27 2 in
+  let _ = write-varint out c n in
+  let _ = write-range out c body 0 n in
+  out
+
+-- | `body` between the tags of group 9999, a field the message does not declare.
+in-group: Bytes -> Bytes
+in-group body =
+  let n = bytes/len-i64 body in
+  let out = bytes/new (nat-of (wrapping-add-i64 (wrapping-add-i64 (tag-size 9999) (tag-size 9999)) n)) in
+  let c = cursor-new 0 in
+  let _ = write-tag out c 9999 3 in
+  let _ = write-range out c body 0 n in
+  let _ = write-tag out c 9999 4 in
+  out
+
+-- | `wrap` applied `k` times to `body`.
+#[decreases(k)]
+times: Nat -> (Bytes -> Bytes) -> Bytes -> Bytes
+times k wrap body = if k == 0 then body else times (k - 1) wrap (wrap body)
+
+decodes: Pool -> Bytes -> Bool
+decodes p b = case decode p (type3 p) b 0 (bytes/len-i64 b) of
+  None -> False
+  Some _ -> True
+
+-- | Whether `b` decodes and is encoded again as the same bytes.
+keeps: Pool -> Bytes -> Bool
+keeps p b = case decode p (type3 p) b 0 (bytes/len-i64 b) of
+  None -> False
+  Some m -> show-bytes (encode p m) == show-bytes b
+
+t-nesting: Pool -> Outcome
+t-nesting p =
+  let e = bytes/new 0 in
+  outcome "nesting-limit"
+    (Cons (expect-true "100 messages" (keeps p (times 100 in-message e)))
+    (Cons (expect-true "101 messages refused" (not (decodes p (times 101 in-message e))))
+    (Cons (expect-true "100 unknown groups" (keeps p (times 100 in-group e)))
+    (Cons (expect-true "101 unknown groups refused" (not (decodes p (times 101 in-group e))))
+    (Cons (expect-true "50 groups in 50 messages" (keeps p (times 50 in-message (times 50 in-group e))))
+    (Cons (expect-true "51 groups in 50 messages refused" (not (decodes p (times 50 in-message (times 51 in-group e))))) Nil))))))
+
+-- | Field 14, a string, claiming 100 bytes with none of them there.
+cut-short: Unit -> Bytes
+cut-short _ = bytes-of (Cons 114 (Cons 100 Nil))
+
+refused: Pool -> I64 -> I64 -> Bool
+refused p start n = case decode p (type3 p) (cut-short ()) start n of
+  None -> True
+  Some _ -> False
+
+t-range: Pool -> Outcome
+t-range p = outcome "range-outside-the-buffer"
+  (Cons (expect-true "past the end" (refused p 0 102))
+  (Cons (expect-true "start past the end" (refused p 3 0))
+  (Cons (expect-true "negative start" (refused p (-1) 2))
+  (Cons (expect-true "negative length" (refused p 1 (-1)))
+  (Cons (expect-true "end past I64" (refused p 1 9223372036854775807))
+  (Cons (expect-true "nothing at the end" (not (refused p 2 0)))
+  (Cons (expect-true "no span past the end" (is-empty (field-spans (cut-short ()) 0 102 14)))
+  (Cons (expect-true "no string past the end" (span-string (cut-short ()) (Span { sstart = 0, slen = 100 }) == "")) Nil))))))))
+
+message-tests: Pool -> List Outcome
+message-tests p = Cons (t-nesting p) (Cons (t-range p) Nil)

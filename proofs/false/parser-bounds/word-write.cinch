@@ -1,0 +1,18 @@
+-- | False bounds: protobuf/wire.cinch's `store-le64` with its limit one byte too far
+-- (`n - 7`), so a fixed64 may be written past the end.
+
+import data/bytes as bytes
+import data/core
+import data/nat as nat
+
+store-le64: Bytes -> I64 -> I64 -> Unit
+store-le64 b j v =
+  let n = bytes/len b in
+  if 0 <= j && 8 <= n then
+      let lim-n = n - 7 in
+      let lim = nat/to-i64 lim-n in
+      if j <= lim then bytes/store-le64-at b j (wrapping-i64-to-u64 v) else ()
+    else ()
+
+main: [IO] Int
+main = let _ = store-le64 (bytes/new 8) 0 7 in 0

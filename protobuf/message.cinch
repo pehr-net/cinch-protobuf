@@ -16,7 +16,8 @@
 --
 -- Decoding checks what the wire requires: tags, lengths and varints that end
 -- in the input, groups that close with their own number, UTF-8 in fields
--- whose features ask for it, nesting no deeper than protobuf's limit of 100.
+-- whose features ask for it, and at most protobuf's limit of 100 messages and
+-- groups nested in the message, unknown groups counted with the rest.
 -- A closed enum's undeclared number goes to the unknown fields, as protobuf
 -- requires. Encoding writes known fields in number order, then the unknown
 -- ones in the order they came; repeated scalars packed where the field says
@@ -63,16 +64,17 @@ msg-merge earlier later = Msg { mtype = earlier.mtype, mhits = list/append earli
 -- Decoding ----------------------------------------------------------------------
 
 -- | The message of type `t` in the `n` bytes of `b` from `start`, or `None`
--- when they are not one.
+-- when they are not one or `b` does not hold them all.
 decode: Pool -> I64 -> Bytes -> I64 -> I64 -> Option Msg
 decode pool t b start n =
-  case pool-message pool t of
-    None -> None
-    Some m ->
-      let lim = wrapping-add-i64 start n in
-      let c = cursor-new start in
-      let hits = parse pool m b c lim (-1) max-depth (fuel c lim) Nil in
-      if cursor-ok c && eq-i64 (cursor-at c) lim then Some (Msg { mtype = t, mhits = reverse hits }) else None
+  if start < 0 || n < 0 || wrapping-sub-i64 (bytes/len-i64 b) start < n then None
+    else case pool-message pool t of
+      None -> None
+      Some m ->
+        let lim = wrapping-add-i64 start n in
+        let c = cursor-new start in
+        let hits = parse pool m b c lim (-1) (max-depth + 1) (fuel c lim) Nil in
+        if cursor-ok c && eq-i64 (cursor-at c) lim then Some (Msg { mtype = t, mhits = reverse hits }) else None
 
 -- | Enough steps for every field from the cursor to `lim`: each takes a byte at least.
 fuel: Bytes -> I64 -> Nat
@@ -80,9 +82,10 @@ fuel c lim = nat-of (wrapping-add-i64 (wrapping-sub-i64 lim (cursor-at c)) 2)
 
 -- | The fields of a message of description `m` from the cursor to `lim`, onto
 -- `acc`, newest first. `group` is the number of the group being read, whose end tag ends
--- it, or -1 for a length-delimited message, which ends at `lim`.
+-- it, or -1 for a length-delimited message, which ends at `lim`. `depth` counts this
+-- message and the levels that may still nest in it, unknown groups included.
 #[decreases(depth, k)]
-parse: Pool -> Message -> Bytes -> Bytes -> I64 -> I64 -> Nat -> Nat -> List Hit -> List Hit
+parse: (depth <= 101) => Pool -> Message -> Bytes -> Bytes -> I64 -> I64 -> (depth: Nat) -> (k: Nat) -> List Hit -> List Hit
 parse pool m b c lim group depth k acc =
   if k == 0 || depth == 0 then let _ = cursor-fail c in acc
     else
@@ -98,7 +101,7 @@ parse pool m b c lim group depth k acc =
             else
               let fi = field-by-num m num in
               case message-field m fi of
-                None -> parse pool m b c lim group depth (k - 1) (unknown b c lim p wt num acc)
+                None -> parse pool m b c lim group depth (k - 1) (unknown b c lim p wt num (depth - 1) acc)
                 Some f ->
                   if (f.fkind == 11 || f.fkind == 10) && wire-ok f wt then
                     case pool-message pool f.fsub of
@@ -119,7 +122,7 @@ parse pool m b c lim group depth k acc =
                                   else let _ = cursor-fail c in acc
                     else if wire-ok f wt then parse pool m b c lim group depth (k - 1) (scalar pool f fi b c lim p wt acc)
                     else if wt == 2 && f.frep && packable-kind f.fkind then parse pool m b c lim group depth (k - 1) (packed pool f fi b c lim acc)
-                    else parse pool m b c lim group depth (k - 1) (unknown b c lim p wt num acc)
+                    else parse pool m b c lim group depth (k - 1) (unknown b c lim p wt num (depth - 1) acc)
 
 -- | The wire type field `f`'s values are written with, unpacked.
 wire-of: Field -> I64
@@ -138,10 +141,11 @@ wire-ok f wt = eq-i64 (wire-of f) wt
 packable-kind: I64 -> Bool
 packable-kind k = not (k == 9 || k == 10 || k == 11 || k == 12)
 
--- | An unknown field whose tag started at `p`: stepped over and kept whole.
-unknown: Bytes -> Bytes -> I64 -> I64 -> I64 -> I64 -> List Hit -> List Hit
-unknown b c lim p wt num acc =
-  let _ = skip-value b c lim wt num max-depth in
+-- | An unknown field whose tag started at `p`: stepped over and kept whole, a
+-- group nesting no more than `depth` levels.
+unknown: (depth <= 100) => Bytes -> Bytes -> I64 -> I64 -> I64 -> I64 -> (depth: Nat) -> List Hit -> List Hit
+unknown b c lim p wt num depth acc =
+  let _ = skip-value b c lim wt num depth in
   if cursor-ok c then Cons (Hit { hidx = -1, hval = VRaw b p (wrapping-sub-i64 (cursor-at c) p) }) acc else acc
 
 -- | One value of scalar, string or bytes field `f` (position `fi`), its tag at `p`.
@@ -269,13 +273,13 @@ last-of hs fi got = case hs of
 -- | The bytes of `msg`, by its description in `pool`.
 encode: Pool -> Msg -> Bytes
 encode pool msg =
-  let n = msg-size pool msg max-depth in
+  let n = msg-size pool msg (max-depth + 1) in
   let out = bytes/new (nat-of n) in
   let c = cursor-new 0 in
-  let _ = msg-write pool msg out c max-depth in
+  let _ = msg-write pool msg out c (max-depth + 1) in
   out
 
--- | The bytes `msg` takes, `depth` levels of nesting allowed.
+-- | The bytes `msg` takes, `depth` counting it and the levels that may nest in it.
 #[decreases(depth)]
 msg-size: Pool -> Msg -> Nat -> I64
 msg-size pool msg depth =

@@ -1,0 +1,19 @@
+-- | False terminates: protobuf/message.cinch's `parse` entering a length-delimited message
+-- without taking a level from `depth`, its fuel counted again from the message's own length.
+
+import data/bytes as bytes
+import data/core
+
+#[decreases(depth, k)]
+parse: Bytes -> I64 -> I64 -> (depth: Nat) -> (k: Nat) -> I64
+parse b p lim depth k =
+  if depth == 0 || k == 0 then -1
+    else if 0 <= p && p < lim && p < bytes/len-i64 b then
+      let n = u8-to-i64 (bytes/get-u8-at b p) in
+      let end = wrapping-add-i64 (wrapping-add-i64 p 1) n in
+      let sub = parse b (wrapping-add-i64 p 1) end depth (bytes/len b) in
+      if sub < 0 then sub else parse b end lim depth (k - 1)
+    else p
+
+main: [IO] Int
+main = if eq-i64 (parse (bytes/new 0) 0 0 101 1) 0 then 0 else 1

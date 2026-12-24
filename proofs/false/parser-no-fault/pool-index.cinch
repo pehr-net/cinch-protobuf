@@ -1,0 +1,16 @@
+-- | False no-fault: protobuf/schema.cinch's `pool-message` without its `0 <= i` test, so the
+-- -1 of a type the pool does not hold reaches `nat/from-i64`.
+
+import data/array as array
+import data/bytes as bytes
+import data/core
+import data/nat as nat
+import data/option as option
+
+pool-message: Array I64 -> I64 -> Option I64
+pool-message ms i = array/get ms (nat/from-i64 i)
+
+main: [IO] Int
+main = case pool-message (array/from-list (Cons 7 Nil)) 0 of
+  None -> 1
+  Some _ -> 0
