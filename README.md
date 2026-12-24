@@ -93,21 +93,23 @@ are computed):
 
 2026-12-23 on chatg: chatg, 12 cores (Intel(R) Core(TM) Ultra X7 358H, microcode 0x11a), a KVM guest on girdwood, kernel 7.0.0-56-generic, load 0.4, 1.3, 1.5 at the start; Cinch Stage 3 at upstream `e5cec2255` (2026-12-22), with 13 patches of ours (0001 to 0004, 0006 to 0009, 0011 to 0013, 0015, 0036); `--opt 2`, LTO thin. Milliseconds, the median of 10 launches' medians, each over 20 rounds after a warm-up; the chart shows every round and each median's 95% interval. Every implementation gave the same answer. The full report, with every run so far: [bench/report/](bench/report/README.md).
 
-![cinch-protobuf, 2026-12-23 on chatg](bench/report/2026-12-23T1742-chatg.svg)
+![cinch-protobuf against prost: from 5.8x slower (decode/verified) to 30x slower (encode) (time per call, lower is faster): decode and encode a 3 KB Protocol Buffers message (bench.Order) · protobuf/compare/2026-12-23T1742-chatg](bench/report/2026-12-23T1742-chatg.svg)
 
-| case | cinch-protobuf | prost | upb |
+Each round is a faint dot and each median a large one with its 95% interval; the axis is logarithmic.
+
+| case: what it times | cinch-protobuf, median ms per call | prost, median ms per call | upb, median ms per call |
 |---|---|---|---|
-| decode/verified | 1391 | 239 | 1182 |
-| decode/trusted | 812 |  |  |
-| encode | 1264 | 41.5 | 62.8 |
+| decode the 3 KB order 20,000 times, checking the input (decode/verified) | 1391 | 239 | 1182 |
+| decode it 20,000 times, trusting the input (Cinch alone) (decode/trusted) | 812 |  |  |
+| encode the order 20,000 times (encode) | 1264 | 41.5 | 62.8 |
 
 Cinch's time over each other implementation's, each launch's median of its rounds paired, then the median over launches; below 1, Cinch is faster:
 
-| case | Cinch / prost | Cinch / upb |
+| case: what it times | Cinch / prost, time ratio, lower is faster | Cinch / upb, time ratio, lower is faster |
 |---|---|---|
-| decode/verified | 5.82 | 1.18 |
-| decode/trusted |  |  |
-| encode | 30.4 | 20.1 |
+| decode the 3 KB order 20,000 times, checking the input (decode/verified) | 5.82 | 1.18 |
+| decode it 20,000 times, trusting the input (Cinch alone) (decode/trusted) |  |  |
+| encode the order 20,000 times (encode) | 30.4 | 20.1 |
 
 Every difference is significant at p < 0.05 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
 <!-- portbench:end -->

@@ -19,5 +19,13 @@
               "bring_back": [{"from": "record.json", "to": "bench/results/", "as": "record"}]},
   "profile": {"help": "callgrind over profile.cinch, this library alone; the top of the annotation printed",
               "sandbox": "build", "script": "steps/profile.sh"}
- }
+ },
+ "benches": {"compare": {
+  "subject": "decode and encode a 3 KB Protocol Buffers message (bench.Order)",
+  "cases": {
+   "decode/verified": "decode the 3 KB order 20,000 times, checking the input",
+   "decode/trusted": "decode it 20,000 times, trusting the input (Cinch alone)",
+   "encode": "encode the order 20,000 times"
+  }
+ }}
 }
