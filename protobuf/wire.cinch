@@ -14,7 +14,9 @@
 -- cursor the same way, into a buffer sized for it in advance.
 --
 -- Positions are `I64` byte indexes; every load is bounded by a branch, and a
--- load outside the buffer gives 0. The UTF-8 check is our own because the
+-- load outside the buffer gives 0. So a limit handed to `read-varint`, `skip-bytes` or
+-- `utf8-ok` must lie within the buffer: past its end they read 0s and report success.
+-- protobuf/view and protobuf/message keep every limit within it. The UTF-8 check is our own because the
 -- standard library's (`utf8/valid`, data/bytes/utf8) takes a whole buffer and
 -- this one checks a field's range in place.
 
