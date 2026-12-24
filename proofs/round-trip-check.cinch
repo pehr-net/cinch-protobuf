@@ -85,35 +85,35 @@ more-is-a-byte v = by bv_decide
 proof last-is-a-byte: (v: I64) -> (lo: le-i64 0 v == True) -> (hi: lt-i64 v 128 == True) -> u8-to-i64 (wrapping-i64-to-u8 v) == v
 last-is-a-byte v lo hi = by bv_decide
 
-proof varint-1: (v: I64) -> (lo: le-i64 0 v == True) -> (hi: lt-i64 v 128 == True) -> take1 v == v
-varint-1 v lo hi = by bv_decide
+proof varint1-back: (v: I64) -> (lo: le-i64 0 v == True) -> (hi: lt-i64 v 128 == True) -> take1 v == v
+varint1-back v lo hi = by bv_decide
 
-proof varint-2: (v: I64) -> (lo: le-i64 0 (rest1 v) == True) -> (hi: lt-i64 (rest1 v) 128 == True) -> take2 (varint-more v) (rest1 v) == v
-varint-2 v lo hi = by bv_decide
+proof varint2-back: (v: I64) -> (lo: le-i64 0 (rest1 v) == True) -> (hi: lt-i64 (rest1 v) 128 == True) -> take2 (varint-more v) (rest1 v) == v
+varint2-back v lo hi = by bv_decide
 
-proof varint-3: (v: I64) -> (lo: le-i64 0 (rest2 v) == True) -> (hi: lt-i64 (rest2 v) 128 == True) -> take3 (varint-more v) (varint-more (rest1 v)) (rest2 v) == v
-varint-3 v lo hi = by bv_decide
+proof varint3-back: (v: I64) -> (lo: le-i64 0 (rest2 v) == True) -> (hi: lt-i64 (rest2 v) 128 == True) -> take3 (varint-more v) (varint-more (rest1 v)) (rest2 v) == v
+varint3-back v lo hi = by bv_decide
 
-proof varint-4: (v: I64) -> (lo: le-i64 0 (rest3 v) == True) -> (hi: lt-i64 (rest3 v) 128 == True) -> take4 (varint-more v) (varint-more (rest1 v)) (varint-more (rest2 v)) (rest3 v) == v
-varint-4 v lo hi = by bv_decide
+proof varint4-back: (v: I64) -> (lo: le-i64 0 (rest3 v) == True) -> (hi: lt-i64 (rest3 v) 128 == True) -> take4 (varint-more v) (varint-more (rest1 v)) (varint-more (rest2 v)) (rest3 v) == v
+varint4-back v lo hi = by bv_decide
 
-proof varint-5: (v: I64) -> (lo: le-i64 0 (rest4 v) == True) -> (hi: lt-i64 (rest4 v) 128 == True) -> take5 (varint-more v) (varint-more (rest1 v)) (varint-more (rest2 v)) (varint-more (rest3 v)) (rest4 v) == v
-varint-5 v lo hi = by bv_decide
+proof varint5-back: (v: I64) -> (lo: le-i64 0 (rest4 v) == True) -> (hi: lt-i64 (rest4 v) 128 == True) -> take5 (varint-more v) (varint-more (rest1 v)) (varint-more (rest2 v)) (varint-more (rest3 v)) (rest4 v) == v
+varint5-back v lo hi = by bv_decide
 
-proof varint-6: (v: I64) -> (lo: le-i64 0 (rest5 v) == True) -> (hi: lt-i64 (rest5 v) 128 == True) -> take6 (varint-more v) (varint-more (rest1 v)) (varint-more (rest2 v)) (varint-more (rest3 v)) (varint-more (rest4 v)) (rest5 v) == v
-varint-6 v lo hi = by bv_decide
+proof varint6-back: (v: I64) -> (lo: le-i64 0 (rest5 v) == True) -> (hi: lt-i64 (rest5 v) 128 == True) -> take6 (varint-more v) (varint-more (rest1 v)) (varint-more (rest2 v)) (varint-more (rest3 v)) (varint-more (rest4 v)) (rest5 v) == v
+varint6-back v lo hi = by bv_decide
 
-proof varint-7: (v: I64) -> (lo: le-i64 0 (rest6 v) == True) -> (hi: lt-i64 (rest6 v) 128 == True) -> take7 (varint-more v) (varint-more (rest1 v)) (varint-more (rest2 v)) (varint-more (rest3 v)) (varint-more (rest4 v)) (varint-more (rest5 v)) (rest6 v) == v
-varint-7 v lo hi = by bv_decide
+proof varint7-back: (v: I64) -> (lo: le-i64 0 (rest6 v) == True) -> (hi: lt-i64 (rest6 v) 128 == True) -> take7 (varint-more v) (varint-more (rest1 v)) (varint-more (rest2 v)) (varint-more (rest3 v)) (varint-more (rest4 v)) (varint-more (rest5 v)) (rest6 v) == v
+varint7-back v lo hi = by bv_decide
 
-proof varint-8: (v: I64) -> (lo: le-i64 0 (rest7 v) == True) -> (hi: lt-i64 (rest7 v) 128 == True) -> take8 (varint-more v) (varint-more (rest1 v)) (varint-more (rest2 v)) (varint-more (rest3 v)) (varint-more (rest4 v)) (varint-more (rest5 v)) (varint-more (rest6 v)) (rest7 v) == v
-varint-8 v lo hi = by bv_decide
+proof varint8-back: (v: I64) -> (lo: le-i64 0 (rest7 v) == True) -> (hi: lt-i64 (rest7 v) 128 == True) -> take8 (varint-more v) (varint-more (rest1 v)) (varint-more (rest2 v)) (varint-more (rest3 v)) (varint-more (rest4 v)) (varint-more (rest5 v)) (varint-more (rest6 v)) (rest7 v) == v
+varint8-back v lo hi = by bv_decide
 
-proof varint-9: (v: I64) -> (lo: le-i64 0 (rest8 v) == True) -> (hi: lt-i64 (rest8 v) 128 == True) -> take9 (varint-more v) (varint-more (rest1 v)) (varint-more (rest2 v)) (varint-more (rest3 v)) (varint-more (rest4 v)) (varint-more (rest5 v)) (varint-more (rest6 v)) (varint-more (rest7 v)) (rest8 v) == v
-varint-9 v lo hi = by bv_decide
+proof varint9-back: (v: I64) -> (lo: le-i64 0 (rest8 v) == True) -> (hi: lt-i64 (rest8 v) 128 == True) -> take9 (varint-more v) (varint-more (rest1 v)) (varint-more (rest2 v)) (varint-more (rest3 v)) (varint-more (rest4 v)) (varint-more (rest5 v)) (varint-more (rest6 v)) (varint-more (rest7 v)) (rest8 v) == v
+varint9-back v lo hi = by bv_decide
 
-proof varint-10: (v: I64) -> (lo: le-i64 0 (rest9 v) == True) -> (hi: lt-i64 (rest9 v) 128 == True) -> take10 (varint-more v) (varint-more (rest1 v)) (varint-more (rest2 v)) (varint-more (rest3 v)) (varint-more (rest4 v)) (varint-more (rest5 v)) (varint-more (rest6 v)) (varint-more (rest7 v)) (varint-more (rest8 v)) (rest9 v) == v
-varint-10 v lo hi = by bv_decide
+proof varint10-back: (v: I64) -> (lo: le-i64 0 (rest9 v) == True) -> (hi: lt-i64 (rest9 v) 128 == True) -> take10 (varint-more v) (varint-more (rest1 v)) (varint-more (rest2 v)) (varint-more (rest3 v)) (varint-more (rest4 v)) (varint-more (rest5 v)) (varint-more (rest6 v)) (varint-more (rest7 v)) (varint-more (rest8 v)) (rest9 v) == v
+varint10-back v lo hi = by bv_decide
 
 -- Ten bytes always suffice: after nine, what is left is one bit.
 proof ten-suffice-low: (v: I64) -> le-i64 0 (rest9 v) == True

@@ -15,8 +15,8 @@ varint-more v = bit-or-i64 (bit-and-i64 v 127) 128
 varint-add: I64 -> I64 -> I64 -> I64
 varint-add acc x shift = bit-or-i64 acc (wrapping-shl-i64 (bit-and-i64 x 127) (wrapping-i64-to-u32 shift))
 
-proof varint-2: (v: I64) -> (lo: le-i64 0 (shr-logical v 7) == True) -> (hi: lt-i64 (shr-logical v 7) 128 == True) -> varint-add (bit-and-i64 (varint-more v) 127) (shr-logical v 7) 8 == v
-varint-2 v lo hi = by bv_decide
+proof varint2-back: (v: I64) -> (lo: le-i64 0 (shr-logical v 7) == True) -> (hi: lt-i64 (shr-logical v 7) 128 == True) -> varint-add (bit-and-i64 (varint-more v) 127) (shr-logical v 7) 8 == v
+varint2-back v lo hi = by bv_decide
 
 main: Unit -> Int
 main _ = 0
