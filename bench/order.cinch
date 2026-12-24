@@ -28,22 +28,23 @@ failed = wrapping-sub-i64 (-9223372036854775807) 1
 
 int-of: Option Val -> I64
 int-of v = case v of
-  Some x -> (case x of
-    VInt i -> i
-    VSpan _ _ n -> n
-    VMsg _ -> 0
-    VRaw _ _ _ -> 0)
+  Some x -> val-int x
   None -> 0
+
+val-int: Val -> I64
+val-int x = case x of
+  VInt i -> i
+  VSpan _ _ n -> n
+  VMsg _ -> 0
+  VRaw _ _ _ -> 0
 
 -- | The answer from the decoded order `o`, its description `m`.
 answer-of: Pool -> Message -> Msg -> I64
 answer-of pool m o =
   let fi = \num -> field-by-num m num in
-  let items = field-values o (fi 3) in
-  let codes = field-values o (fi 4) in
   let base = wrapping-add-i64 (int-of (field-last o (fi 1))) (int-of (field-last o (fi 2))) in
-  let with-items = foldl (\acc v -> wrapping-add-i64 acc (item-of pool v)) base items in
-  let with-codes = foldl (\acc v -> wrapping-add-i64 (wrapping-add-i64 acc 1) (int-of (Some v))) with-items codes in
+  let with-items = field-fold o (fi 3) base (\acc v -> wrapping-add-i64 acc (item-of pool v)) in
+  let with-codes = field-fold o (fi 4) with-items (\acc v -> wrapping-add-i64 (wrapping-add-i64 acc 1) (val-int v)) in
   wrapping-add-i64 (wrapping-add-i64 with-codes (int-of (field-last o (fi 6)))) (city-of pool (field-last o (fi 7)))
 
 city-of: Pool -> Option Val -> I64
@@ -65,7 +66,7 @@ item-of pool v = case v of
 item-answer: Pool -> Msg -> I64
 item-answer pool it = case pool-message pool it.mtype of
   None -> 0
-  Some m -> wrapping-add-i64 (int-of (field-last it (field-by-num m 2))) (count-of (field-values it (field-by-num m 4)) 0)
+  Some m -> wrapping-add-i64 (int-of (field-last it (field-by-num m 2))) (field-count it (field-by-num m 4))
 
 address-city: Pool -> Msg -> I64
 address-city pool a = case pool-message pool a.mtype of

@@ -34,7 +34,7 @@ import protobuf/view
 import protobuf/wire
 
 export Val (..), Hit (..), Msg (..)
-export decode, encode, msg-merge, field-values, field-last, msg-empty
+export decode, encode, msg-merge, field-values, field-fold, field-count, field-last, msg-empty
 
 -- | A value: every integer, boolean, enum, float and double as its 64 bits
 -- (`sint` already unzigzagged, 32-bit kinds sign- or zero-extended, floats by
@@ -215,6 +215,25 @@ enum-raw num v =
 -- | Every value of the field at position `fi`, in the order they came.
 field-values: Msg -> I64 -> List Val
 field-values m fi = reverse (values-of m.mhits fi Nil)
+
+-- | `step` over every value of the field at `fi`, in the order they came, from
+-- `acc`; the message's hits are read in place, so nothing is allocated.
+field-fold: forall b. Msg -> I64 -> b -> (b -> Val -> b) -> b
+field-fold m fi acc step = fold-hits m.mhits fi acc step
+
+fold-hits: forall b. List Hit -> I64 -> b -> (b -> Val -> b) -> b
+fold-hits hs fi acc step = case hs of
+  Nil -> acc
+  Cons h rest -> fold-hits rest fi (if eq-i64 h.hidx fi then step acc h.hval else acc) step
+
+-- | How many values the field at `fi` holds.
+field-count: Msg -> I64 -> I64
+field-count m fi = count-hits m.mhits fi 0
+
+count-hits: List Hit -> I64 -> I64 -> I64
+count-hits hs fi acc = case hs of
+  Nil -> acc
+  Cons h rest -> count-hits rest fi (if eq-i64 h.hidx fi then wrapping-add-i64 acc 1 else acc)
 
 -- | The values of the field at `fi` in `hs`, onto `acc` newest first.
 values-of: List Hit -> I64 -> List Val -> List Val
