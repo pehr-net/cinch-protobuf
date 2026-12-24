@@ -98,7 +98,9 @@ data Field = {
 -- | One message: its full name with a leading dot, its fields in number order,
 -- and `mby`, a table from field number to position: the `u16` at `2 * n` is
 -- one more than the position of field `n`, or 0, for `n` below its length / 2.
-data Message = { mname: String, mfields: Array Field, mby: Bytes, mmap: Bool }
+-- `mlist` holds the same fields as `mfields`, as a list, for a walk over all
+-- of them that takes no `Option` per field.
+data Message = { mname: String, mfields: Array Field, mlist: List Field, mby: Bytes, mmap: Bool }
 
 -- | One enum: its full name, the numbers it declares, whether it is closed (a
 -- number it does not declare goes to the unknown fields when parsed).
@@ -322,7 +324,7 @@ build-message b msgs enums exts d =
   let fields = sort-by (\x y -> if x.fnum < y.fnum then LT else if x.fnum == y.fnum then EQ else GT) (append-list declared extra) in
   let opts = field-spans b s.sstart (span-end s) 7 in
   let is-map = any (\o -> eq-i64 (field-varint b o.sstart (span-end o) 7 0) 1) opts in
-  Message { mname = d.dname, mfields = array-from-list fields, mby = number-table fields, mmap = is-map }
+  Message { mname = d.dname, mfields = array-from-list fields, mlist = fields, mby = number-table fields, mmap = is-map }
 
 -- | Whether a field of `kind` may be written packed: every scalar.
 packable: I64 -> Bool
