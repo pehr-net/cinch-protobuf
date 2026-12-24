@@ -302,9 +302,17 @@ field-size pool m f s hs w depth i =
       (if f.fpacked then packed-size f s w i else repeated-size pool f s w i depth 0)
     else if not (written m f hs i) then 0
     else if f.fkind == 11 || f.fkind == 10 then
-      (case merged s w i None of
-        None -> 0
-        Some sub -> framed-size f (msg-size pool sub depth))
+      (case first-in s w i of
+        Nil -> 0
+        Cons h rest -> case h.hval of
+          VMsg x -> if has-hit s rest i then
+              (case merged s w i None of
+                None -> 0
+                Some sub -> framed-size f (msg-size pool sub depth))
+            else framed-size f (msg-size pool x depth)
+          VInt _ -> 0
+          VSpan _ _ _ -> 0
+          VRaw _ _ _ -> 0)
     else case last-in s w i Nil of
       Nil -> 0
       Cons h _ -> if f.fpresence || not (is-default h.hval) then value-size f h.hval else 0
@@ -427,9 +435,17 @@ field-write pool m f s hs w out c depth i =
       (if f.fpacked then packed-write f s w i out c else repeated-write pool f s w i out c depth)
     else if not (written m f hs i) then ()
     else if f.fkind == 11 || f.fkind == 10 then
-      (case merged s w i None of
-        None -> ()
-        Some sub -> framed-write pool f sub out c depth)
+      (case first-in s w i of
+        Nil -> ()
+        Cons h rest -> case h.hval of
+          VMsg x -> if has-hit s rest i then
+              (case merged s w i None of
+                None -> ()
+                Some sub -> framed-write pool f sub out c depth)
+            else framed-write pool f x out c depth
+          VInt _ -> ()
+          VSpan _ _ _ -> ()
+          VRaw _ _ _ -> ())
     else case last-in s w i Nil of
       Nil -> ()
       Cons h _ -> if f.fpresence || not (is-default h.hval) then value-write f h.hval out c else ()
@@ -535,6 +551,14 @@ drop-below: List Hit -> I64 -> List Hit
 drop-below hs i = case hs of
   Nil -> Nil
   Cons h rest -> if h.hidx < i then drop-below rest i else hs
+
+-- | `w` from its first hit of field `i` on, or `Nil`; with `s`, stopping at a later
+-- field's. A singular message field with one occurrence, the usual case, is then
+-- written from that hit as it is, with no merge and no `Some`.
+first-in: Bool -> List Hit -> I64 -> List Hit
+first-in s w i = case w of
+  Nil -> Nil
+  Cons h rest -> if eq-i64 h.hidx i then w else if s && i < h.hidx then Nil else first-in s rest i
 
 -- | Whether `w` holds a hit of field `i`; with `s`, stopping at a later field's.
 has-hit: Bool -> List Hit -> I64 -> Bool
