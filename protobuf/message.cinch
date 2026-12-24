@@ -235,8 +235,10 @@ last-of hs fi got = case hs of
 -- Encoding ----------------------------------------------------------------------
 --
 -- In two passes over the message, as protobuf's own runtimes do: its size first,
--- then its bytes, written into one buffer of that size. A nested message's size
--- is computed again where its length is written; nothing is cached.
+-- then its bytes, written into one buffer of that size. The write pass computes no
+-- size: a nested message is written one byte past where its length goes, and the
+-- length is put in that byte once the body is written; a body of 128 bytes or more,
+-- whose length takes more bytes, is moved up to make room (`framed-write`).
 --
 -- A message's hits are usually in field order already (every protobuf encoder
 -- writes them so, and decoding keeps the order they came in). Each pass checks
@@ -442,8 +444,24 @@ framed-write pool f sub out c depth =
       write-tag out c f.fnum 4
     else
       let _ = write-tag out c f.fnum 2 in
-      let _ = write-varint out c (msg-size pool sub depth) in
-      msg-write pool sub out c depth
+      let at = cursor-at c in
+      let _ = cursor-set c (wrapping-add-i64 at 1) in
+      let _ = msg-write pool sub out c depth in
+      length-before out c at (wrapping-sub-i64 (wrapping-sub-i64 (cursor-at c) at) 1)
+
+-- | Put the length `n` of the body just written at `at + 1` into the byte at `at`;
+-- a length that needs `k` bytes moves the body up `k - 1` first. The cursor ends
+-- after the body.
+length-before: Bytes -> Bytes -> I64 -> I64 -> Unit
+length-before out c at n =
+  let k = varint-size n in
+  if eq-i64 k 1 then store-u8 out at n
+    else
+      let body = bytes-new (nat-of n) in
+      let _ = copy-bytes body 0 out (wrapping-add-i64 at 1) n in
+      let _ = cursor-set c at in
+      let _ = write-varint out c n in
+      write-range out c body 0 n
 
 value-write: Field -> Val -> Bytes -> Bytes -> Unit
 value-write f v out c = case v of
