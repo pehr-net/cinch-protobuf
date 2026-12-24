@@ -5,7 +5,7 @@
 import bench/order
 import data/bytes
 import data/core
-import data/path (path-from-string)
+import data/path
 import data/result
 import effect/file
 import protobuf/schema
@@ -13,14 +13,14 @@ import protobuf/wire
 
 slurp: String -> [IO] Bytes
 slurp path = do
-  opened <- file-open (path-from-string path)
+  opened <- file/open (path/from-string path)
   case opened of
-    Err _ -> bytes-new 0
+    Err _ -> bytes/new 0
     Ok f -> do
-      got <- file-read f 4194304
-      closed <- file-close f
+      got <- file/read f 4194304
+      closed <- file/close f
       case got of
-        Err _ -> bytes-new 0
+        Err _ -> bytes/new 0
         Ok b -> b
 
 main: [IO] Int

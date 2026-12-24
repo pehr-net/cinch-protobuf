@@ -58,7 +58,7 @@ msg-empty t = Msg { mtype = t, mhits = Nil }
 
 -- | `later` merged over `earlier`, as parsing their bytes one after the other would.
 msg-merge: Msg -> Msg -> Msg
-msg-merge earlier later = Msg { mtype = earlier.mtype, mhits = append-list earlier.mhits later.mhits }
+msg-merge earlier later = Msg { mtype = earlier.mtype, mhits = list/append earlier.mhits later.mhits }
 
 -- Decoding ----------------------------------------------------------------------
 
@@ -204,7 +204,7 @@ packed-from pool f fi b c end wt acc k =
 -- | Field `num` holding varint `v`, encoded: an undeclared enum number moved to the unknown fields.
 enum-raw: I64 -> I64 -> Bytes
 enum-raw num v =
-  let out = bytes-new (nat-of (wrapping-add-i64 (tag-size num) (varint-size v))) in
+  let out = bytes/new (nat-of (wrapping-add-i64 (tag-size num) (varint-size v))) in
   let c = cursor-new 0 in
   let _ = write-tag out c num 0 in
   let _ = write-varint out c v in
@@ -270,7 +270,7 @@ last-of hs fi got = case hs of
 encode: Pool -> Msg -> Bytes
 encode pool msg =
   let n = msg-size pool msg max-depth in
-  let out = bytes-new (nat-of n) in
+  let out = bytes/new (nat-of n) in
   let c = cursor-new 0 in
   let _ = msg-write pool msg out c max-depth in
   out
@@ -492,7 +492,7 @@ length-before out c at n =
   let k = varint-size n in
   if eq-i64 k 1 then store-u8 out at n
     else
-      let body = bytes-new (nat-of n) in
+      let body = bytes/new (nat-of n) in
       let _ = copy-bytes body 0 out (wrapping-add-i64 at 1) n in
       let _ = cursor-set c at in
       let _ = write-varint out c n in

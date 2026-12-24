@@ -12,22 +12,22 @@ export wire-tests
 
 -- | The varint in `xs` read whole: its value, and where the cursor ends (-1 failed).
 varint-of: List I64 -> I64
-varint-of xs = let b = bytes-of xs in let c = cursor-new 0 in read-varint b c (bytes-len-i64 b)
+varint-of xs = let b = bytes-of xs in let c = cursor-new 0 in read-varint b c (bytes/len-i64 b)
 
 varint-end: List I64 -> I64
-varint-end xs = let b = bytes-of xs in let c = cursor-new 0 in let _ = read-varint b c (bytes-len-i64 b) in cursor-at c
+varint-end xs = let b = bytes-of xs in let c = cursor-new 0 in let _ = read-varint b c (bytes/len-i64 b) in cursor-at c
 
 -- | `v` written as a varint and read back.
 round-trip: I64 -> Option String
 round-trip v =
   let n = varint-size v in
-  let b = bytes-new (nat-of n) in
+  let b = bytes/new (nat-of n) in
   let c = cursor-new 0 in
   let _ = write-varint b c v in
   let r = cursor-new 0 in
   let got = read-varint b r n in
   if eq-i64 got v && eq-i64 (cursor-at c) n && eq-i64 (cursor-at r) n then None
-    else Some (string-concat "round trip of " (i64-text v))
+    else Some (string/concat "round trip of " (i64-text v))
 
 t-one-byte: Unit -> Outcome
 t-one-byte _ = outcome "varint-one-byte"
@@ -80,11 +80,11 @@ t-low32 _ = outcome "low32"
   (Cons (expect-i64 "unsigned" (low32 (-1)) 4294967295) Nil))
 
 utf8-of: List I64 -> Bool
-utf8-of xs = let b = bytes-of xs in utf8-ok b 0 (bytes-len-i64 b)
+utf8-of xs = let b = bytes-of xs in utf8-ok b 0 (bytes/len-i64 b)
 
 t-utf8: Unit -> Outcome
 t-utf8 _ = outcome "utf8"
-  (Cons (expect-true "ascii" (utf8-ok (string-to-bytes "hello") 0 5))
+  (Cons (expect-true "ascii" (utf8-ok (string/to-bytes "hello") 0 5))
   (Cons (expect-true "e-acute" (utf8-of (Cons 195 (Cons 169 Nil))))
   (Cons (expect-true "four bytes" (utf8-of (Cons 240 (Cons 159 (Cons 152 (Cons 128 Nil))))))
   (Cons (expect-true "lone continuation" (not (utf8-of (Cons 128 Nil))))

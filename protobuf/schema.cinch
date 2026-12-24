@@ -110,40 +110,40 @@ data Pool = { pmsgs: Array Message, penums: Array Enum }
 
 -- | The message at `i`.
 pool-message: Pool -> I64 -> Option Message
-pool-message p i = if 0 <= i then array-get p.pmsgs (nat-from-i64 i) else None
+pool-message p i = if 0 <= i then array/get p.pmsgs (nat/from-i64 i) else None
 
 pool-enum: Pool -> I64 -> Option Enum
-pool-enum p i = if 0 <= i then array-get p.penums (nat-from-i64 i) else None
+pool-enum p i = if 0 <= i then array/get p.penums (nat/from-i64 i) else None
 
 -- | The index of the message named `name` (with or without a leading dot), or -1.
 pool-message-named: Pool -> String -> I64
 pool-message-named p name =
-  let want = if string-has-prefix "." name then name else string-concat "." name in
-  find-message p.pmsgs want 0 (array-length p.pmsgs)
+  let want = if string/has-prefix "." name then name else string/concat "." name in
+  find-message p.pmsgs want 0 (array/length p.pmsgs)
 
 #[decreases(k)]
 find-message: Array Message -> String -> I64 -> Nat -> I64
 find-message ms want i k = if k == 0 then -1 else
-  case array-get ms (nat-of i) of
+  case array/get ms (nat-of i) of
     None -> -1
     Some m -> if m.mname == want then i else find-message ms want (wrapping-add-i64 i 1) (k - 1)
 
 -- | The field at position `i` of `m`.
 message-field: Message -> I64 -> Option Field
-message-field m i = if 0 <= i then array-get m.mfields (nat-from-i64 i) else None
+message-field m i = if 0 <= i then array/get m.mfields (nat/from-i64 i) else None
 
 -- | The position of field number `num` in `m`, or -1 when it has none.
 field-by-num: Message -> I64 -> I64
 field-by-num m num =
   let at = wrapping-add-i64 num num in
-  if 0 <= num && wrapping-add-i64 at 1 < bytes-len-i64 m.mby then
+  if 0 <= num && wrapping-add-i64 at 1 < bytes/len-i64 m.mby then
       wrapping-sub-i64 (bit-or-i64 (load-u8 m.mby at) (wrapping-shl-i64 (load-u8 m.mby (wrapping-add-i64 at 1)) (wrapping-i64-to-u32 8))) 1
-    else scan-fields m.mfields num 0 (array-length m.mfields)
+    else scan-fields m.mfields num 0 (array/length m.mfields)
 
 #[decreases(k)]
 scan-fields: Array Field -> I64 -> I64 -> Nat -> I64
 scan-fields fs num i k = if k == 0 then -1 else
-  case array-get fs (nat-of i) of
+  case array/get fs (nat-of i) of
     None -> -1
     Some f -> if f.fnum == num then i else scan-fields fs num (wrapping-add-i64 i 1) (k - 1)
 
@@ -204,22 +204,22 @@ span-end s = wrapping-add-i64 s.sstart s.slen
 -- | The pool a FileDescriptorSet describes, or `None` when the bytes are not one.
 pool-load: Bytes -> Option Pool
 pool-load b =
-  let files = field-spans b 0 (bytes-len-i64 b) 1 in
+  let files = field-spans b 0 (bytes/len-i64 b) 1 in
   let msgs = reverse (files-messages b files Nil) in
   let enums = reverse (files-enums b files Nil) in
   let exts = files-extensions b files Nil in
   if is-empty files then None
-    else Some (Pool { pmsgs = array-from-list (map (\d -> build-message b msgs enums exts d) msgs),
-                      penums = array-from-list (map (\d -> build-enum b d) enums) })
+    else Some (Pool { pmsgs = array/from-list (map (\d -> build-message b msgs enums exts d) msgs),
+                      penums = array/from-list (map (\d -> build-enum b d) enums) })
 
 -- | `prefix` and `name` joined by a dot: `.pkg.Outer` and `Inner`.
 qualify: String -> String -> String
-qualify prefix name = string-concat prefix (string-concat "." name)
+qualify prefix name = string/concat prefix (string/concat "." name)
 
 file-prefix: Bytes -> Span -> String
 file-prefix b f =
   let pkg = field-string b f.sstart (span-end f) 2 in
-  if pkg == "" then "" else string-concat "." pkg
+  if pkg == "" then "" else string/concat "." pkg
 
 files-messages: Bytes -> List Span -> List Decl -> List Decl
 files-messages b files acc = case files of
@@ -321,10 +321,10 @@ build-message b msgs enums exts d =
   let s = d.dspan in
   let declared = map (\f -> build-field b msgs enums d.dctx f) (field-spans b s.sstart (span-end s) 2) in
   let extra = map (\x -> build-field b msgs enums x.dctx x.dspan) (filter (\x -> x.dname == d.dname) exts) in
-  let fields = sort-by (\x y -> if x.fnum < y.fnum then LT else if x.fnum == y.fnum then EQ else GT) (append-list declared extra) in
+  let fields = sort-by (\x y -> if x.fnum < y.fnum then LT else if x.fnum == y.fnum then EQ else GT) (list/append declared extra) in
   let opts = field-spans b s.sstart (span-end s) 7 in
   let is-map = any (\o -> eq-i64 (field-varint b o.sstart (span-end o) 7 0) 1) opts in
-  Message { mname = d.dname, mfields = array-from-list fields, mlist = fields, mby = number-table fields, mmap = is-map }
+  Message { mname = d.dname, mfields = array/from-list fields, mlist = fields, mby = number-table fields, mmap = is-map }
 
 -- | Whether a field of `kind` may be written packed: every scalar.
 packable: I64 -> Bool
@@ -377,7 +377,7 @@ nth-decl ds i = case ds of
 number-table: List Field -> Bytes
 number-table fields =
   let top = foldl (\m f -> if f.fnum < 4096 && m < f.fnum then f.fnum else m) 0 fields in
-  let t = bytes-new (nat-of (wrapping-mul-i64 (wrapping-add-i64 top 1) 2)) in
+  let t = bytes/new (nat-of (wrapping-mul-i64 (wrapping-add-i64 top 1) 2)) in
   let _ = fill-table t fields 1 in
   t
 

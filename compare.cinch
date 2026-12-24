@@ -35,7 +35,7 @@ import bench/order
 import bench/routes
 import data/bytes
 import data/core
-import data/path (path-from-string)
+import data/path
 import data/result
 import data/string
 import effect/file
@@ -63,19 +63,19 @@ write-count: I64
 write-count = 20000
 
 say: String -> [IO] Unit
-say s = ioWrite (string-to-bytes (string-concat s "\n"))
+say s = ioWrite (string/to-bytes (string/concat s "\n"))
 
 -- | The whole of the file at `path` (under 4 MiB), or no bytes.
 slurp: String -> [IO] Bytes
 slurp path = do
-  opened <- file-open (path-from-string path)
+  opened <- file/open (path/from-string path)
   case opened of
-    Err _ -> bytes-new 0
+    Err _ -> bytes/new 0
     Ok f -> do
-      got <- file-read f 4194304
-      closed <- file-close f
+      got <- file/read f 4194304
+      closed <- file/close f
       case got of
-        Err _ -> bytes-new 0
+        Err _ -> bytes/new 0
         Ok b -> b
 
 -- | One call of the case `workload` by the library `name`; `set` is the descriptor set upb builds its class from.
@@ -92,7 +92,7 @@ one pool t set workload name x =
 
 -- | `a b`: two words of an output line.
 sp: String -> String -> String
-sp a b = string-concat a (string-concat " " b)
+sp a b = string/concat a (string/concat " " b)
 
 -- | One timed call. The CPU clocks are read outside the wall clock, so their own cost stays
 -- out of the wall time.
@@ -125,12 +125,12 @@ rounds pool t set k x =
 -- | `b` written to `path`, replacing it.
 spill: String -> Bytes -> [IO] Unit
 spill path b = do
-  opened <- file-open-flags (path-from-string path) (bit-or-i64 open-flag-write (bit-or-i64 open-flag-create open-flag-truncate)) 420
+  opened <- file/open-flags (path/from-string path) (bit-or-i64 open-flag-write (bit-or-i64 open-flag-create open-flag-truncate)) 420
   case opened of
     Err _ -> ()
     Ok f -> do
-      wrote <- file-write f b
-      closed <- file-close f
+      wrote <- file/write f b
+      closed <- file/close f
       ()
 
 -- | Every round, when Python's protobuf runtime is upb; 3 when it is not.
@@ -149,4 +149,4 @@ main = do
     None -> 2
     Some pool -> do
       let t = pool-message-named pool "bench.Order"
-      if t < 0 || eq-i64 (bytes-len-i64 x) 0 then 2 else with-upb pool t set x
+      if t < 0 || eq-i64 (bytes/len-i64 x) 0 then 2 else with-upb pool t set x

@@ -21,7 +21,7 @@ import data/bytes
 import data/core
 import data/list
 import data/option
-import data/path (path-from-string)
+import data/path
 import data/result
 import data/string
 import effect/file
@@ -33,14 +33,14 @@ import protobuf/wire
 -- | The whole of the file at `path` (under 4 MiB), or no bytes.
 slurp: String -> [IO] Bytes
 slurp path = do
-  opened <- file-open (path-from-string path)
+  opened <- file/open (path/from-string path)
   case opened of
-    Err _ -> bytes-new 0
+    Err _ -> bytes/new 0
     Ok f -> do
-      got <- file-read f 4194304
-      closed <- file-close f
+      got <- file/read f 4194304
+      closed <- file/close f
       case got of
-        Err _ -> bytes-new 0
+        Err _ -> bytes/new 0
         Ok b -> b
 
 -- | Exactly `n` bytes from `f` into `out` from `at`, read as they arrive; False
@@ -51,11 +51,11 @@ read-exact f out at n k =
   if eq-i64 at n then True
     else if k == 0 then False
     else do
-      got <- file-read f (wrapping-i64-to-u64 (wrapping-sub-i64 n at))
+      got <- file/read f (wrapping-i64-to-u64 (wrapping-sub-i64 n at))
       case got of
         Err _ -> False
         Ok b ->
-          let m = bytes-len-i64 b in
+          let m = bytes/len-i64 b in
           if eq-i64 m 0 then False
             else do
               let _ = copy-bytes out at b 0 m
@@ -65,15 +65,15 @@ read-exact f out at n k =
 text-response: Pool -> I64 -> I64 -> String -> Bytes
 text-response pool rt num text =
   case pool-message pool rt of
-    None -> bytes-new 0
+    None -> bytes/new 0
     Some m ->
-      let s = string-to-bytes text in
-      encode pool (Msg { mtype = rt, mhits = Cons (Hit { hidx = field-by-num m num, hval = VSpan s 0 (bytes-len-i64 s) }) Nil })
+      let s = string/to-bytes text in
+      encode pool (Msg { mtype = rt, mhits = Cons (Hit { hidx = field-by-num m num, hval = VSpan s 0 (bytes/len-i64 s) }) Nil })
 
 -- | The response to the request in `req`.
 answer: Pool -> I64 -> Bytes -> Bytes
 answer pool rt req =
-  let n = bytes-len-i64 req in
+  let n = bytes/len-i64 req in
   let format = field-varint req 0 n 3 0 in
   let typename = field-string req 0 n 4 in
   case last-of-spans (field-spans req 0 n 1) of
@@ -82,14 +82,14 @@ answer pool rt req =
       if not (eq-i64 format 1) then text-response pool rt 5 "only the binary format is implemented"
         else
           let t = pool-message-named pool typename in
-          if t < 0 then text-response pool rt 2 (string-concat "no such message type: " typename)
+          if t < 0 then text-response pool rt 2 (string/concat "no such message type: " typename)
             else case decode pool t req payload.sstart payload.slen of
               None -> text-response pool rt 1 "malformed input"
               Some msg ->
                 let out = encode pool msg in
                 case pool-message pool rt of
-                  None -> bytes-new 0
-                  Some m -> encode pool (Msg { mtype = rt, mhits = Cons (Hit { hidx = field-by-num m 3, hval = VSpan out 0 (bytes-len-i64 out) }) Nil })
+                  None -> bytes/new 0
+                  Some m -> encode pool (Msg { mtype = rt, mhits = Cons (Hit { hidx = field-by-num m 3, hval = VSpan out 0 (bytes/len-i64 out) }) Nil })
 
 last-of-spans: List Span -> Option Span
 last-of-spans xs = case xs of
@@ -104,20 +104,20 @@ serve: Pool -> I64 -> File -> File -> Nat -> [IO] Int
 serve pool rt input output k =
   if k == 0 then 0
     else do
-      let head = bytes-new 4
+      let head = bytes/new 4
       ok <- read-exact input head 0 4 64
       if not ok then 0
         else do
           let n = load-le32 head 0
-          let req = bytes-new (nat-of n)
+          let req = bytes/new (nat-of n)
           got <- read-exact input req 0 n 1048576
           if not got then 1
             else do
               let resp = answer pool rt req
-              let frame = bytes-new (nat-of (wrapping-add-i64 4 (bytes-len-i64 resp)))
-              let _ = store-le32 frame 0 (bytes-len-i64 resp)
-              let _ = copy-bytes frame 4 resp 0 (bytes-len-i64 resp)
-              wrote <- file-write output frame
+              let frame = bytes/new (nat-of (wrapping-add-i64 4 (bytes/len-i64 resp)))
+              let _ = store-le32 frame 0 (bytes/len-i64 resp)
+              let _ = copy-bytes frame 4 resp 0 (bytes/len-i64 resp)
+              wrote <- file/write output frame
               case wrote of
                 Err _ -> 2
                 Ok _ -> serve pool rt input output (k - 1)
@@ -129,8 +129,8 @@ main = do
     None -> 3
     Some pool -> do
       let rt = pool-message-named pool "conformance.ConformanceResponse"
-      input <- file-open (path-from-string "/dev/stdin")
-      output <- file-open-flags (path-from-string "/dev/stdout") open-flag-write 0
+      input <- file/open (path/from-string "/dev/stdin")
+      output <- file/open-flags (path/from-string "/dev/stdout") open-flag-write 0
       case input of
         Err _ -> 4
         Ok i -> case output of

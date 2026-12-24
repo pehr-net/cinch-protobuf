@@ -160,9 +160,9 @@ has-from b c lim num k =
 -- | The bytes of `s` as a string, or "" when they are not UTF-8.
 span-string: Bytes -> Span -> String
 span-string b s =
-  let out = bytes-new (nat-of s.slen) in
+  let out = bytes/new (nat-of s.slen) in
   let _ = copy-bytes out 0 b s.sstart s.slen in
-  case string-from-bytes out of
+  case string/from-bytes out of
     Some t -> t
     None -> ""
 

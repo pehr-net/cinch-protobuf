@@ -79,7 +79,7 @@ read-decoded: Pool -> I64 -> Bytes -> I64 -> Nat -> I64
 read-decoded pool t b acc k = if k == 0 then acc else
   case pool-message pool t of
     None -> failed
-    Some m -> case decode pool t b 0 (bytes-len-i64 b) of
+    Some m -> case decode pool t b 0 (bytes/len-i64 b) of
       None -> failed
       Some o -> read-decoded pool t b (wrapping-add-i64 acc (answer-of pool m o)) (k - 1)
 
@@ -123,7 +123,7 @@ items-in b items acc = case items of
 
 view-answer: Bytes -> I64
 view-answer b =
-  let n = bytes-len-i64 b in
+  let n = bytes/len-i64 b in
   let base = wrapping-add-i64 (field-varint b 0 n 1 0) (last-len (field-spans b 0 n 2)) in
   let with-items = items-in b (field-spans b 0 n 3) base in
   let with-codes = codes-in b (field-spans b 0 n 4) with-items in
@@ -144,15 +144,15 @@ read-view b acc k = if k == 0 then acc else read-view b (wrapping-add-i64 acc (v
 -- | The order in `b` decoded once, then encoded `count` times, the lengths summed, and
 -- every byte of the last encoding added.
 write-encoded: Pool -> I64 -> Bytes -> Nat -> I64
-write-encoded pool t b count = case decode pool t b 0 (bytes-len-i64 b) of
+write-encoded pool t b count = case decode pool t b 0 (bytes/len-i64 b) of
   None -> failed
-  Some o -> encodes pool o 0 (bytes-new 0) count
+  Some o -> encodes pool o 0 (bytes/new 0) count
 
 #[decreases(k)]
 encodes: Pool -> Msg -> I64 -> Bytes -> Nat -> I64
 encodes pool o acc last k =
-  if k == 0 then byte-sum last 0 acc (nat-of (bytes-len-i64 last))
-    else let out = encode pool o in encodes pool o (wrapping-add-i64 acc (bytes-len-i64 out)) out (k - 1)
+  if k == 0 then byte-sum last 0 acc (nat-of (bytes/len-i64 last))
+    else let out = encode pool o in encodes pool o (wrapping-add-i64 acc (bytes/len-i64 out)) out (k - 1)
 
 #[decreases(k)]
 byte-sum: Bytes -> I64 -> I64 -> Nat -> I64

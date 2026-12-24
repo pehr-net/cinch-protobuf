@@ -21,8 +21,8 @@ field-of p msg num = case pool-message p (pool-message-named p msg) of
 
 expect-field: Pool -> String -> I64 -> (Field -> Bool) -> String -> Option String
 expect-field p msg num ok what = case field-of p msg num of
-  None -> Some (string-concat "no field " (string-concat (i64-text num) (string-concat " in " msg)))
-  Some f -> if ok f then None else Some (string-concat msg (string-concat " field " (string-concat f.fname (string-concat ": " what))))
+  None -> Some (string/concat "no field " (string/concat (i64-text num) (string/concat " in " msg)))
+  Some f -> if ok f then None else Some (string/concat msg (string/concat " field " (string/concat f.fname (string/concat ": " what))))
 
 p3: String
 p3 = "protobuf_test_messages.proto3.TestAllTypesProto3"

@@ -2,6 +2,7 @@
 -- count. Exit 0 when every test passed, 1 otherwise. Run it on the VM with
 -- `run.py test`. cinch-flatbuffers' main.cinch, its pattern copied.
 
+import data/bytes
 import data/core
 import data/list
 import data/option
@@ -11,38 +12,38 @@ import tests/schema
 import protobuf/message
 import tests/wire
 import protobuf/schema
-import data/path (path-from-string)
+import data/path
 import data/result
 import effect/file
 
 say: String -> [IO] Unit
-say s = ioWrite (string-to-bytes (string-concat s "\n"))
+say s = ioWrite (string/to-bytes (string/concat s "\n"))
 
 all-tests: Pool -> List Outcome
-all-tests p = append-list (wire-tests ()) (schema-tests p)
+all-tests p = list/append (wire-tests ()) (schema-tests p)
 
 -- | The whole of the file at `path` (under 4 MiB), or no bytes.
 slurp: String -> [IO] Bytes
 slurp path = do
-  opened <- file-open (path-from-string path)
+  opened <- file/open (path/from-string path)
   case opened of
-    Err _ -> bytes-new 0
+    Err _ -> bytes/new 0
     Ok f -> do
-      got <- file-read f 4194304
-      closed <- file-close f
+      got <- file/read f 4194304
+      closed <- file/close f
       case got of
-        Err _ -> bytes-new 0
+        Err _ -> bytes/new 0
         Ok b -> b
 
 report: List Outcome -> I64 -> I64 -> [IO] Int
 report os passed failed = case os of
   Nil -> do
-    _ <- say (string-concat (i64-text passed) (string-concat " passed, " (string-concat (i64-text failed) " failed")))
+    _ <- say (string/concat (i64-text passed) (string/concat " passed, " (string/concat (i64-text failed) " failed")))
     if eq-i64 failed 0 then 0 else 1
   Cons o rest -> case o.ofail of
     None -> report rest (wrapping-add-i64 passed 1) failed
     Some m -> do
-      _ <- say (string-concat "FAIL " (string-concat o.oname (string-concat ": " m)))
+      _ <- say (string/concat "FAIL " (string/concat o.oname (string/concat ": " m)))
       report rest passed (wrapping-add-i64 failed 1)
 
 main: [IO] Int

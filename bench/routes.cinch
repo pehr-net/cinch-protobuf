@@ -60,7 +60,7 @@ example-input _ = do
   _ <- release h
   case got of
     Some b -> b
-    None -> bytes-new 0
+    None -> bytes/new 0
 
 -- prost ----------------------------------------------------------------------------
 

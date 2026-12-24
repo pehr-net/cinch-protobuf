@@ -15,7 +15,7 @@
 --
 -- Positions are `I64` byte indexes; every load is bounded by a branch, and a
 -- load outside the buffer gives 0. The UTF-8 check is our own because the
--- standard library's (`utf8-valid`, data/bytes/utf8) takes a whole buffer and
+-- standard library's (`utf8/valid`, data/bytes/utf8) takes a whole buffer and
 -- this one checks a field's range in place.
 
 import data/bool
@@ -37,40 +37,40 @@ export utf8-ok
 
 -- | `x` as a `Nat`; a negative `x` is 0.
 nat-of: I64 -> Nat
-nat-of x = if 0 <= x then nat-from-i64 x else 0
+nat-of x = if 0 <= x then nat/from-i64 x else 0
 
 load-u8: Bytes -> I64 -> I64
-load-u8 b i = if 0 <= i && i < bytes-len-i64 b then u8-to-i64 (bytes-get-u8-at b i) else 0
+load-u8 b i = if 0 <= i && i < bytes/len-i64 b then u8-to-i64 (bytes/get-u8-at b i) else 0
 
 -- | The `u32` at `i`, little-endian (0 outside `b`).
 load-le32: Bytes -> I64 -> I64
 load-le32 b i =
-  let n = bytes-len-i64 b in
-  if 0 <= i && i <= wrapping-sub-i64 n 4 then u32-to-i64 (bytes-load-le32-at b i) else 0
+  let n = bytes/len-i64 b in
+  if 0 <= i && i <= wrapping-sub-i64 n 4 then u32-to-i64 (bytes/load-le32-at b i) else 0
 
 -- | The 8 bytes at `i`, little-endian, as an `I64` with the same bits (0 outside `b`).
 load-le64: Bytes -> I64 -> I64
 load-le64 b i = bit-or-i64 (load-le32 b i) (wrapping-shl-i64 (load-le32 b (wrapping-add-i64 i 4)) (wrapping-i64-to-u32 32))
 
 store-u8: Bytes -> I64 -> I64 -> Unit
-store-u8 b i v = if 0 <= i && i < bytes-len-i64 b then bytes-set-u8-at b i (wrapping-i64-to-u8 v) else ()
+store-u8 b i v = if 0 <= i && i < bytes/len-i64 b then bytes/set-u8-at b i (wrapping-i64-to-u8 v) else ()
 
 store-le32: Bytes -> I64 -> I64 -> Unit
 store-le32 b j v =
-  let n = bytes-len b in
+  let n = bytes/len b in
   if 0 <= j && 4 <= n then
       let lim-n = n - 4 in
-      let lim = nat-to-i64 lim-n in
-      if j <= lim then bytes-store-le32-at b j (wrapping-i64-to-u32 v) else ()
+      let lim = nat/to-i64 lim-n in
+      if j <= lim then bytes/store-le32-at b j (wrapping-i64-to-u32 v) else ()
     else ()
 
 store-le64: Bytes -> I64 -> I64 -> Unit
 store-le64 b j v =
-  let n = bytes-len b in
+  let n = bytes/len b in
   if 0 <= j && 8 <= n then
       let lim-n = n - 8 in
-      let lim = nat-to-i64 lim-n in
-      if j <= lim then bytes-store-le64-at b j (wrapping-i64-to-u64 v) else ()
+      let lim = nat/to-i64 lim-n in
+      if j <= lim then bytes/store-le64-at b j (wrapping-i64-to-u64 v) else ()
     else ()
 
 -- | Copy `n` bytes of `src` from `si` to `dst` at `di`; nothing when either
@@ -78,10 +78,10 @@ store-le64 b j v =
 copy-bytes: Bytes -> I64 -> Bytes -> I64 -> I64 -> Unit
 copy-bytes dst di src si n =
   if 0 <= di && 0 <= si && 0 <= n then
-      let dn = nat-from-i64 di in
-      let sn = nat-from-i64 si in
-      let nn = nat-from-i64 n in
-      if dn + nn <= bytes-len dst && sn + nn <= bytes-len src then bytes-copy-range dst src dn sn nn else ()
+      let dn = nat/from-i64 di in
+      let sn = nat/from-i64 si in
+      let nn = nat/from-i64 n in
+      if dn + nn <= bytes/len dst && sn + nn <= bytes/len src then bytes/copy-range dst src dn sn nn else ()
     else ()
 
 -- The cursor ------------------------------------------------------------------
@@ -89,7 +89,7 @@ copy-bytes dst di src si n =
 -- | A cursor at `p`.
 cursor-new: I64 -> Bytes
 cursor-new p =
-  let c = bytes-new 8 in
+  let c = bytes/new 8 in
   let _ = store-le64 c 0 p in
   c
 

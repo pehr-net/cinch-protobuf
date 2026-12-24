@@ -152,12 +152,12 @@ hand-over note to the session that started this work.
 3. A `case` whose alternatives sit at or left of a `let`'s binding column fails, with "layout
    block must indent farther than its enclosing block", or, when the `case` is an `if`'s
    `else` branch, "`in` has no matching implicit `let` block"; extracting a helper is the way out.
-4. A discarded `Result` (`_ <- file-write ...`) is refused until the discard is explicit
+4. A discarded `Result` (`_ <- file/write ...`) is refused until the discard is explicit
    (`ignore`) or the result bound to a name; the message says so.
-5. `string-from-bytes-range` is not in scope on Stage 3 although `data/string` exports it: the
+5. `string/from-bytes-range` is not in scope on Stage 3 although `data/string` exports it: the
    pinned library sources Stage 3 resolves against hold a `data/string` without it. A copy
-   then `string-from-bytes` works.
-6. `length` returns `Int`; `list-length` gives `Nat`.
+   then `string/from-bytes` works.
+6. `length` returns `Int`; `list/length-nat` gives `Nat`.
 7. `sort-by` takes a function returning `Ordering`, as documented.
 8. `perf` is refused on the VM (`perf_event_paranoid` 4); callgrind works.
 9. protobuf v37 has no submodules; abseil and jsoncpp are fetched beside it and handed to
