@@ -97,19 +97,13 @@ are computed):
 
 Each round is a faint dot and each median a large one with its 95% interval; the axis is logarithmic.
 
-| case: what it times | cinch-protobuf, median ms per call | prost, median ms per call | upb, median ms per call |
-|---|---|---|---|
-| decode the 3 KB order 20,000 times, checking the input (decode/verified) | 1391 | 239 | 1182 |
-| decode it 20,000 times, trusting the input (Cinch alone) (decode/trusted) | 812 |  |  |
-| encode the order 20,000 times (encode) | 1264 | 41.5 | 62.8 |
+**decode and encode a 3 KB Protocol Buffers message (bench.Order), `protobuf/compare/2026-12-23T1742-chatg`: time per call in milliseconds, and Cinch's time over each other's.** Cinch is faster than prost in 0 of 2 cases and slower in 2; faster than upb in 0 of 2 cases and slower in 2. A time is the median of 10 launches' medians, each over 20 rounds; a ratio is each launch's median of its rounds paired, then the median over launches, and below 1 Cinch is faster.
 
-Cinch's time over each other implementation's, each launch's median of its rounds paired, then the median over launches; below 1, Cinch is faster:
-
-| case: what it times | Cinch / prost, time ratio, lower is faster | Cinch / upb, time ratio, lower is faster |
-|---|---|---|
-| decode the 3 KB order 20,000 times, checking the input (decode/verified) | 5.82 | 1.18 |
-| decode it 20,000 times, trusting the input (Cinch alone) (decode/trusted) |  |  |
-| encode the order 20,000 times (encode) | 30.4 | 20.1 |
+| case: what it times | cinch-protobuf, ms per call | prost, ms per call | Cinch / prost, time ratio, below 1 = Cinch faster | upb, ms per call | Cinch / upb, time ratio, below 1 = Cinch faster |
+|---|---|---|---|---|---|
+| decode the 3 KB order 20,000 times, checking the input (decode/verified) | 1391 | 239 | 5.82 | 1182 | 1.18 |
+| decode it 20,000 times, trusting the input (Cinch alone) (decode/trusted) | 812 |  |  |  |  |
+| encode the order 20,000 times (encode) | 1264 | 41.5 | 30.4 | 62.8 | 20.1 |
 
 Every difference is significant at p < 0.05 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
 <!-- portbench:end -->
