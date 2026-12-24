@@ -21,6 +21,25 @@
               "sandbox": "build", "script": "steps/profile.sh"}
  },
  "proofs": {
+  "effects/pure-core": {
+   "claim": "no export of protobuf/wire, view, message or schema has an effect in its type, and the source of every module they reach, the standard library apart, holds no foreign import, no prim and no axiom. A store into a Bytes, the caller's included, shows in no type, so this says nothing of it",
+   "entry": "main.cinch",
+   "surface": ["protobuf/wire.cinch", "protobuf/view.cinch", "protobuf/message.cinch", "protobuf/schema.cinch"],
+   "false": "proofs/false/effects-ambient"
+  },
+  "effects/capability-only": {
+   "claim": "no export of protobuf/wire, view, message or schema does input or output, so none reaches a network, file, clock, environment or random source without a capability: the source of every module they reach, the standard library apart, holds no foreign import, no prim and no axiom",
+   "entry": "main.cinch",
+   "surface": ["protobuf/wire.cinch", "protobuf/view.cinch", "protobuf/message.cinch", "protobuf/schema.cinch"],
+   "false": "proofs/false/effects-ambient"
+  },
+  "effects/foreign-listed": {
+   "claim": "protobuf/wire, view, message and schema reach no C symbol, by a foreign import or from a prim; what the standard library calls is the compiler's",
+   "entry": "main.cinch",
+   "surface": ["protobuf/wire.cinch", "protobuf/view.cinch", "protobuf/message.cinch", "protobuf/schema.cinch"],
+   "foreign": [],
+   "false": "proofs/false/effects-foreign"
+  },
   "parser/bounds": {
    "claim": "every byte read, write and copy in protobuf/wire, view, schema and message is in bounds: each goes through wire's loads, stores and copy-bytes, whose guards discharge the data/bytes preconditions, over varints, tags, fixed values, length-delimited fields and what the encoder writes",
    "check": "proofs/parser-check.cinch",

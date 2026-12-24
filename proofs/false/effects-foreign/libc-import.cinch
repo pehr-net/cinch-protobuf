@@ -1,0 +1,6 @@
+-- | A false foreign list: a varint-size that calls the C library through a foreign import.
+-- The effects keys are read from libc-import/wire.cinch.
+import proofs/false/effects-foreign/libc-import/wire as changed
+
+main: [IO] Int
+main = if changed/varint-size 300 == 0 then 0 else 1
