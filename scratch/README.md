@@ -12,3 +12,10 @@ What lands here:
   in the README itself.
 - `friction/`: the smallest programs that show the Cinch friction this repository met, as
   probed on cincha 2026-12-23 (`b1` to `b4`); the evidence went to the Cinch hub's notes.
+- `phases.sh`: one `run.py --sh` line that counts instructions per phase of profile.cinch
+  under callgrind: the whole run, the decoded read and the view read (each by
+  `--toggle-collect`), and encode as what is left. Run it as
+  `python3 ../cinch-ports/run.py --target girdwood --sh "$(cat scratch/phases.sh)"` after
+  `run.py profile` has built the programs; it prints instructions per call.
+- `probe/`: the reduced programs behind friction 55 and 56 (cinch-patch-series
+  friction.md), `grow*` and `pair*`.
