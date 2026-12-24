@@ -1,10 +1,10 @@
 -- | The wire primitives: varints at their edges, zigzag, fixed widths, UTF-8.
 
-import data/bytes
+import data/bytes as bytes
 import data/core
-import data/list
-import data/option
-import data/string
+import data/list as list
+import data/option as option
+import data/string as string
 import protobuf/wire
 import tests/check
 

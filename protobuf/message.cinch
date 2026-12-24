@@ -22,13 +22,13 @@
 -- ones in the order they came; repeated scalars packed where the field says
 -- so; a field with implicit presence only when it is not its default.
 
-import data/array
-import data/bool
-import data/bytes
+import data/array as array
+import data/bool as bool
+import data/bytes as bytes
 import data/core
-import data/list
-import data/nat
-import data/option
+import data/list as list
+import data/nat as nat
+import data/option as option
 import protobuf/schema
 import protobuf/view
 import protobuf/wire

@@ -18,11 +18,11 @@
 -- standard library's (`utf8/valid`, data/bytes/utf8) takes a whole buffer and
 -- this one checks a field's range in place.
 
-import data/bool
-import data/bytes
+import data/bool as bool
+import data/bytes as bytes
 import data/core
-import data/machine
-import data/nat
+import data/machine as machine
+import data/nat as nat
 
 export nat-of, load-u8, load-le32, load-le64, store-u8, store-le32, store-le64, copy-bytes
 export cursor-new, cursor-at, cursor-set, cursor-ok, cursor-fail
@@ -33,7 +33,9 @@ export utf8-ok
 
 -- Byte access ---------------------------------------------------------------
 -- cinch-flatbuffers' flatbuffers/build (load-u8, load-u32, store-le32,
--- store-le64, copy-bytes, nat-of), copied with the u32 load renamed.
+-- store-le64, copy-bytes, nat-of), copied with the u32 load renamed and
+-- bounded as the stores are: the limit is taken in Nat, which is the fact
+-- bytes/load-le32-at's precondition asks for.
 
 -- | `x` as a `Nat`; a negative `x` is 0.
 nat-of: I64 -> Nat
@@ -45,8 +47,12 @@ load-u8 b i = if 0 <= i && i < bytes/len-i64 b then u8-to-i64 (bytes/get-u8-at b
 -- | The `u32` at `i`, little-endian (0 outside `b`).
 load-le32: Bytes -> I64 -> I64
 load-le32 b i =
-  let n = bytes/len-i64 b in
-  if 0 <= i && i <= wrapping-sub-i64 n 4 then u32-to-i64 (bytes/load-le32-at b i) else 0
+  let n = bytes/len b in
+  if 0 <= i && 4 <= n then
+      let lim-n = n - 4 in
+      let lim = nat/to-i64 lim-n in
+      if i <= lim then u32-to-i64 (bytes/load-le32-at b i) else 0
+    else 0
 
 -- | The 8 bytes at `i`, little-endian, as an `I64` with the same bits (0 outside `b`).
 load-le64: Bytes -> I64 -> I64

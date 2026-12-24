@@ -11,13 +11,13 @@
 -- order through a cursor (protobuf/wire); a malformed range ends the scan, and
 -- each function says what it gives then.
 
-import data/bool
-import data/bytes
+import data/bool as bool
+import data/bytes as bytes
 import data/core
-import data/list
-import data/nat
-import data/option
-import data/string
+import data/list as list
+import data/nat as nat
+import data/option as option
+import data/string as string
 import protobuf/wire
 
 export Span (..), max-depth, wt-varint, wt-fixed64, wt-len, wt-start, wt-end, wt-fixed32

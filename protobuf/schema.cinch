@@ -19,15 +19,15 @@
 -- descriptor.proto's field numbers are the ones read here; the descriptor set
 -- itself is read with protobuf/view.
 
-import data/array
-import data/bool
-import data/bytes
+import data/array as array
+import data/bool as bool
+import data/bytes as bytes
 import data/core
-import data/list
-import data/nat
-import data/ordering
-import data/option
-import data/string
+import data/list as list
+import data/nat as nat
+import data/ordering as ordering
+import data/option as option
+import data/string as string
 import protobuf/view
 import protobuf/wire
 

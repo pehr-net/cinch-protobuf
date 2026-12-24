@@ -1,12 +1,12 @@
 -- | What every test module shares: an outcome per test and comparisons that
 -- say what differed. cinch-flatbuffers' tests/check, copied in part.
 
-import data/bytes
+import data/bytes as bytes
 import data/core
-import data/int
-import data/list
-import data/option
-import data/string
+import data/int as int
+import data/list as list
+import data/option as option
+import data/string as string
 import protobuf/wire
 
 export Outcome (..), outcome, expect-i64, expect-true, i64-text, bytes-of, show-bytes

@@ -2,19 +2,19 @@
 -- count. Exit 0 when every test passed, 1 otherwise. Run it on the VM with
 -- `run.py test`. cinch-flatbuffers' main.cinch, its pattern copied.
 
-import data/bytes
+import data/bytes as bytes
 import data/core
-import data/list
-import data/option
-import data/string
+import data/list as list
+import data/option as option
+import data/string as string
 import tests/check
 import tests/schema
 import protobuf/message
 import tests/wire
 import protobuf/schema
-import data/path
-import data/result
-import effect/file
+import data/path as path
+import data/result as result
+import effect/file as file
 
 say: String -> [IO] Unit
 say s = ioWrite (string/to-bytes (string/concat s "\n"))

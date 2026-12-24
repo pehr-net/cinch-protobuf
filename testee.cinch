@@ -17,13 +17,13 @@
 -- the same descriptor set, and the response is a message of
 -- conformance.ConformanceResponse encoded by it.
 
-import data/bytes
+import data/bytes as bytes
 import data/core
-import data/list
-import data/option
-import data/path
-import data/result
-import data/string
+import data/list as list
+import data/option as option
+import data/path as path
+import data/result as result
+import data/string as string
 import effect/file
 import protobuf/message
 import protobuf/schema

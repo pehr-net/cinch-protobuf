@@ -9,11 +9,11 @@
 -- building nothing and checking only that each load is in bounds: a read of input already
 -- trusted.
 
-import data/bytes
+import data/bytes as bytes
 import data/core
-import data/list
-import data/nat
-import data/option
+import data/list as list
+import data/nat as nat
+import data/option as option
 import protobuf/message
 import protobuf/schema
 import protobuf/view

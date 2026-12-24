@@ -11,11 +11,11 @@
 -- bytes once, then encodes `count` times, summing the lengths, then every byte of the last
 -- encoding. A call that fails gives `failed-i64`, so the sums disagree and the run fails.
 
-import data/bytes
+import data/bytes as bytes
 import data/core
-import data/nat
-import data/option
-import data/string
+import data/nat as nat
+import data/option as option
+import data/string as string
 import protobuf/wire (nat-of)
 import route/held
 import route/py

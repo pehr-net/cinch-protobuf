@@ -1,12 +1,12 @@
 -- | The schema loader on the conformance suite's own descriptor set
 -- (gen/conformance.pb, which the steps write with protoc before each run).
 
-import data/array
-import data/bytes
+import data/array as array
+import data/bytes as bytes
 import data/core
-import data/list
-import data/option
-import data/string
+import data/list as list
+import data/option as option
+import data/string as string
 import protobuf/schema
 import protobuf/wire
 import tests/check

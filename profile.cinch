@@ -3,11 +3,11 @@
 -- compare.cinch writes. Exit 0 when the two reads agree.
 
 import bench/order
-import data/bytes
+import data/bytes as bytes
 import data/core
-import data/path
-import data/result
-import effect/file
+import data/path as path
+import data/result as result
+import effect/file as file
 import protobuf/schema
 import protobuf/wire
 
