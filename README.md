@@ -55,11 +55,14 @@ failure list, so every case it sends counts:
 
 | Suite | Passed | Skipped | Failed |
 | --- | --- | --- | --- |
-| Binary (proto2, proto3, editions 2023 and unstable) | 2866 | 2924 | 0 |
+| Binary and JSON (proto2, proto3, editions 2023 and unstable) | 2866 | 2924 | 0 |
 | Text format | 0 | 909 | 0 |
 
-The skipped cases are those whose input or output is JSON or text format (2026-12-23, Stage 3
-`--opt 2` and `--opt 0` both). `run.py conformance` prints the runner's summary and brings
+The runner has two suites and always runs both. This library reads and writes the binary format
+only, so the testee answers "skipped" to every case that hands it JSON or text format or asks for
+one back. That is every case of the text format suite, which therefore shows nothing about this
+library. (2026-12-24, Stage 3 `--opt 2`; `--opt 0` gave the same counts on 2026-12-23.) `run.py conformance` prints the runner's summary, with the cases
+sent and skipped by format and syntax, and brings
 its full report back to `scratch/conformance/runner.txt`.
 
 ## Speed
