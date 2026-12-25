@@ -61,6 +61,6 @@ it goes. The built library is for Linux on x86-64.
 
 A long message takes no more stack than a short one: tested to 16 MiB on a stack of 2 MiB, a Rust
 thread's. **A type description must come from a source you trust:** one in which a single message
-declares more than about 65,000 fields can end your process on such a stack.
+declares more than about 65,000 fields, or an enum very many values, can end your process on such a stack.
 
 Not affiliated with or endorsed by Google or the Protocol Buffers project.

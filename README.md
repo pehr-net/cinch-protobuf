@@ -24,7 +24,8 @@ has. Tested from Rust and Python on a stack of 2 MiB, a Rust thread's: 16 MiB in
 them. Stack is outside the claims proved below, so this rests on those tests.
 
 **Known limit:** a type description in which one message declares more than about 65,000 fields ends the
-caller's process on that stack (65,023 pass, 65,535 do not). Take descriptions only from a source you trust.
+caller's process on that stack (65,023 pass, 65,535 do not), and so may an enum with very many values, which is
+read from the source and not measured. Take descriptions only from a source you trust.
 
 ## What works
 
