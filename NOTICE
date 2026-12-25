@@ -6,15 +6,18 @@ Licensed under the Apache License, Version 2.0; see LICENSE.
 An implementation of the Protocol Buffers binary wire format in Cinch, written in deference to
 its authors.
 
-Written from the encoding and field presence guides of protobuf.dev
-(protocolbuffers/protocolbuffers.github.io, BSD-3-Clause, Copyright 2021 Google Inc.) and the
-schema files descriptor.proto and conformance.proto of Protocol Buffers
-(protocolbuffers/protobuf v37.1, BSD-3-Clause, Copyright 2008 Google Inc.). The nesting limit of
-100 is protobuf's own default, and the encoder sizes a message and then writes it, as protobuf's
-own runtimes do.
+It follows two upstreams for what they specify: the encoding and field presence guides of
+protobuf.dev (protocolbuffers/protocolbuffers.github.io, BSD-3-Clause, Copyright 2021 Google
+Inc.), and the schema files descriptor.proto and conformance.proto of Protocol Buffers
+(protocolbuffers/protobuf v37.1, BSD-3-Clause, Copyright 2008 Google Inc.). On 2026-12-24 the
+code was compared with prost and with protobuf's upb and C++ runtimes, and nothing was found to
+be adapted from them. The nesting limit of 100 is protobuf's own default, and the encoder sizes
+a message and then writes it, as protobuf's own runtimes do.
 
-Nothing is copied from either. Fetched when a step needs them and never copied here: protobuf's
-source, for its conformance suite and protoc, and the libraries they build with (steps/env.sh);
-and the libraries this one is timed against, prost and Python's protobuf.
+The byte helpers in protobuf/wire.cinch are copied from cinch-flatbuffers (Apache-2.0, the same
+copyright). Nothing is copied from the two upstreams. Fetched when a step needs them and never
+copied here: protobuf's source, for its conformance suite and protoc, and the libraries they
+build with (steps/env.sh); and the libraries this one is timed against, prost and Python's
+protobuf.
 
 Not affiliated with or endorsed by Google, the Protocol Buffers project or the Cinch project.
