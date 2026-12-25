@@ -18,6 +18,12 @@ authors.** It is not affiliated with or endorsed by Google, the Protocol Buffers
 the Cinch project. Protocol Buffers' encoding specification, `protoc` and the conformance
 suite are authoritative: where this library disagrees with them, the bug is ours.
 
+**Known fault, 2026-12-25: a large message ends the caller's process. Do not release the packages.**
+Called from Rust or Python on a 2 MiB stack, which is what a Rust thread has, `validate` and
+`reencode` crash on a message of 16 MiB: something in the decoder takes stack for each field it
+reads. The size at which it starts is not measured yet, and neither is a Cinch program's, whose
+stack is much larger. It is outside the claims proved below, which leave running out of stack out.
+
 ## What works
 
 | Part | State | Checked by |
