@@ -59,4 +59,8 @@ The binary format only: no JSON and no text format. Every call reads the descrip
 A description is taken as `protoc` wrote it: one damaged part way through may be read as far as
 it goes. The built library is for Linux on x86-64.
 
+A long message takes no more stack than a short one: tested to 16 MiB on a stack of 2 MiB, a Rust
+thread's. A type description with 60,000 fields in one message and 60,000 values in one enum is read on
+that stack too; larger ones are not measured yet. **Take descriptions only from a source you trust.**
+
 Not affiliated with or endorsed by Google or the Protocol Buffers project.

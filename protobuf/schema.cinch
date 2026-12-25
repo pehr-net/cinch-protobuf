@@ -23,7 +23,6 @@ import data/array as array
 import data/bool as bool
 import data/bytes as bytes
 import data/core
-import data/list as list
 import data/nat as nat
 import data/ordering as ordering
 import data/option as option
@@ -153,7 +152,13 @@ scan-fields fs num i k = if k == 0 then -1 else
 
 -- | Whether enum `e` declares `v`.
 enum-has: Enum -> I64 -> Bool
-enum-has e v = any (\x -> x == v) e.evalues
+enum-has e v = holds e.evalues v
+
+-- | Whether `v` is in `xs`: a loop, where a fold's `any` takes stack for each element.
+holds: List I64 -> I64 -> Bool
+holds xs v = case xs of
+  Nil -> False
+  Cons x rest -> if eq-i64 x v then True else holds rest v
 
 -- Features ----------------------------------------------------------------------
 
@@ -325,10 +330,63 @@ build-message b msgs enums exts d =
   let s = d.dspan in
   let declared = map (\f -> build-field b msgs enums d.dctx f) (field-spans b s.sstart (span-end s) 2) in
   let extra = map (\x -> build-field b msgs enums x.dctx x.dspan) (filter (\x -> x.dname == d.dname) exts) in
-  let fields = sort-by (\x y -> if x.fnum < y.fnum then LT else if x.fnum == y.fnum then EQ else GT) (list/append declared extra) in
+  let fields = in-number-order (onto (reverse declared) extra) in
   let opts = field-spans b s.sstart (span-end s) 7 in
-  let is-map = any (\o -> eq-i64 (field-varint b o.sstart (span-end o) 7 0) 1) opts in
+  let is-map = map-entry b opts in
   Message { mname = d.dname, mfields = array/from-list fields, mlist = fields, mby = number-table fields, mmap = is-map }
+
+-- | Whether the MessageOptions in `opts` mark a map's entry.
+map-entry: Bytes -> List Span -> Bool
+map-entry b opts = case opts of
+  Nil -> False
+  Cons o rest -> if eq-i64 (field-varint b o.sstart (span-end o) 7 0) 1 then True else map-entry b rest
+
+-- | `fs` by field number: as they are when their numbers never fall, which is how most descriptions
+-- declare them, else merged from runs of one, in loops. Fields of one number keep their order. (The
+-- library's list sort takes stack for each element, and its array sort is not in the library's object.)
+in-number-order: List Field -> List Field
+in-number-order fs =
+  if rising fs 0 then fs
+    else rounds (map (\f -> Cons f Nil) fs) (array/length (array/from-list fs)) 64
+
+-- | The one run that merging `runs` in pairs, `j` times at most, leaves: 64 rounds do for any list. `n`
+-- is the fields in all of them.
+#[decreases(j)]
+rounds: List (List Field) -> Nat -> Nat -> List Field
+rounds runs n j = if j == 0 then Nil else
+  case runs of
+    Nil -> Nil
+    Cons a rest -> case rest of
+      Nil -> a
+      Cons _ _ -> rounds (reverse (pairs runs Nil n n)) n (j - 1)
+
+-- | Each two neighbours of `runs` merged, last first, before `acc`.
+#[decreases(k)]
+pairs: List (List Field) -> List (List Field) -> Nat -> Nat -> List (List Field)
+pairs runs acc n k = if k == 0 then acc else
+  case runs of
+    Nil -> acc
+    Cons a rest -> case rest of
+      Nil -> Cons a acc
+      Cons b more -> pairs more (Cons (merge a b Nil n) acc) n (k - 1)
+
+-- | `acc` backwards, then `xs` and `ys` merged; `k` is at least the fields in both.
+#[decreases(k)]
+merge: List Field -> List Field -> List Field -> Nat -> List Field
+merge xs ys acc k = if k == 0 then onto acc (onto (reverse xs) ys) else
+  case xs of
+    Nil -> onto acc ys
+    Cons x xr -> case ys of
+      Nil -> onto acc xs
+      Cons y yr ->
+        let first = y.fnum < x.fnum in
+        merge (if first then xs else xr) (if first then yr else ys) (Cons (if first then y else x) acc) (k - 1)
+
+-- | Whether the numbers of `fs` never fall, from `least` on.
+rising: List Field -> I64 -> Bool
+rising fs least = case fs of
+  Nil -> True
+  Cons f rest -> if f.fnum < least then False else rising rest f.fnum
 
 -- | Whether a field of `kind` may be written packed: every scalar.
 packable: I64 -> Bool
@@ -391,10 +449,18 @@ nth-decl ds i = case ds of
 -- the largest below 4096.
 number-table: List Field -> Bytes
 number-table fields =
-  let top = foldl (\m f -> if f.fnum < 4096 && m < f.fnum then f.fnum else m) 0 fields in
+  let top = top-number fields 0 in
   let t = bytes/new (nat-of (wrapping-mul-i64 (wrapping-add-i64 top 1) 2)) in
   let _ = fill-table t fields 1 in
   t
+
+-- | The largest number below 4096 in `fs`, or `most` when that is larger.
+top-number: List Field -> I64 -> I64
+top-number fs most = case fs of
+  Nil -> most
+  Cons f rest ->
+    let next = if f.fnum < 4096 && most < f.fnum then f.fnum else most in
+    top-number rest next
 
 fill-table: Bytes -> List Field -> I64 -> Unit
 fill-table t fs i = case fs of

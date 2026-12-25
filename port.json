@@ -13,9 +13,10 @@
             "sandbox": "build", "script": "steps/tools.sh"},
   "test": {"help": "the test suite built by Stage 3 and run; arguments: the optimisation level (2), and another entry file to run instead",
            "sandbox": "build", "script": "steps/test.sh"},
-  "conformance": {"help": "protobuf's conformance suite against testee.cinch; the runner's report into scratch/conformance/; argument: the optimisation level (2)",
+  "conformance": {"help": "protobuf's conformance suite against testee.cinch; the runner's report into scratch/conformance/, its counts into conformance/result.json; argument: the optimisation level (2)",
                   "sandbox": "build", "script": "steps/conformance.sh",
-                  "bring_back": [{"from": "runner.txt", "to": "scratch/conformance/"}]},
+                  "bring_back": [{"from": "runner.txt", "to": "scratch/conformance/"},
+                                 {"from": "result.json", "to": "conformance/result.json", "as": "file"}]},
   "compare": {"help": "this library against prost and upb in one process, through the routes; the record into bench/results/; arguments go to bench/compare.py (--launches N, --rounds N)",
               "sandbox": "build", "script": "steps/compare.sh", "timing": true,
               "bring_back": [{"from": "record.json", "to": "bench/results/", "as": "record"}]},
@@ -37,7 +38,7 @@
    "declared-preconditions": {"relied_on_by": ["parser/bounds", "parser/no-fault"]},
    "foreign-code": {"not_relied_on": "effects/foreign-listed holds with an empty list"},
    "memory": {"assumed": "memory suffices: running out is outside every claim", "relied_on_by": "every claim", "tested": "nothing", "note": "no call takes a limit: what a decode keeps grows with its input"},
-   "stack": {"assumed": "the stack holds 101 nested calls of the decoder and the encoder: running out is outside the claim", "relied_on_by": ["parser/no-fault"], "tested": "tests/message.cinch decodes and encodes messages and groups nested 100 deep; nothing measures the stack a level takes"},
+   "stack": {"assumed": "the stack holds 101 nested calls of the decoder and the encoder: running out is outside the claim", "relied_on_by": ["parser/no-fault"], "tested": "tests/message.cinch decodes and encodes messages and groups nested 100 deep; conformance/routes decodes and encodes half a million fields side by side on a 2 MiB stack; nothing measures the stack a level takes, and a description in which one message declares over about 65,000 fields overruns 2 MiB"},
    "source-meaning": {"relied_on_by": "every claim"},
    "termination-checker": {"relied_on_by": ["parser/bounds", "parser/no-fault", "parser/terminates", "parser/bounded-resources"]},
    "new-buffer-is-zero": {"not_relied_on": "no claim is about a byte the program has not written: bounds, no-fault and terminates hold whatever a new buffer reads as, and round-trip is about the bytes the encoder stores. The schema's table from field number to position does read a number it was not given as 0, meaning no such field, which the tests cover and no claim does"},
@@ -123,8 +124,8 @@
  "benches": {"compare": {
   "subject": "decode and encode a 3 KB Protocol Buffers message (bench.Order)",
   "cases": {
-   "decode/verified": "decode the 3 KB order 20,000 times, checking the input",
-   "decode/trusted": "decode it 20,000 times, trusting the input (Cinch alone)",
+   "decode/verified": "decode the 3 KB order 5,000 times, checking the input",
+   "decode/trusted": "decode it 5,000 times, trusting the input (Cinch alone)",
    "encode": "encode the order 20,000 times"
   }
  }}

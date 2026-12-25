@@ -27,7 +27,6 @@ import data/array as array
 import data/bool as bool
 import data/bytes as bytes
 import data/core
-import data/list as list
 import data/nat as nat
 import data/option as option
 import protobuf/schema
@@ -59,7 +58,7 @@ msg-empty t = Msg { mtype = t, mhits = Nil }
 
 -- | `later` merged over `earlier`, as parsing their bytes one after the other would.
 msg-merge: Msg -> Msg -> Msg
-msg-merge earlier later = Msg { mtype = earlier.mtype, mhits = list/append earlier.mhits later.mhits }
+msg-merge earlier later = Msg { mtype = earlier.mtype, mhits = onto (reverse earlier.mhits) later.mhits }
 
 -- Decoding ----------------------------------------------------------------------
 
@@ -84,6 +83,10 @@ fuel c lim = nat-of (wrapping-add-i64 (wrapping-sub-i64 lim (cursor-at c)) 2)
 -- `acc`, newest first. `group` is the number of the group being read, whose end tag ends
 -- it, or -1 for a length-delimited message, which ends at `lim`. `depth` counts this
 -- message and the levels that may still nest in it, unknown groups included.
+--
+-- The next field is read by one last call, which every kind of field shares: written once in each
+-- branch, those calls are compiled into one of a partly applied `parse`, which keeps a stack frame
+-- for each field. A field that fails leaves the cursor failed, and the next call stops there.
 #[decreases(depth, k)]
 parse: (depth <= 101) => Pool -> Message -> Bytes -> Bytes -> I64 -> I64 -> (depth: Nat) -> (k: Nat) -> List Hit -> List Hit
 parse pool m b c lim group depth k acc =
@@ -100,29 +103,34 @@ parse pool m b c lim group depth k acc =
             else if wt == 4 then (if eq-i64 num group then acc else let _ = cursor-fail c in acc)
             else
               let fi = field-by-num m num in
-              case message-field m fi of
-                None -> parse pool m b c lim group depth (k - 1) (unknown b c lim p wt num (depth - 1) acc)
-                Some f ->
-                  if (f.fkind == 11 || f.fkind == 10) && wire-ok f wt then
-                    case pool-message pool f.fsub of
-                      None -> let _ = cursor-fail c in acc
-                      Some sm ->
-                        if wt == 3 then
-                          let sub = parse pool sm b c lim num (depth - 1) (fuel c lim) Nil in
-                          parse pool m b c lim group depth (k - 1) (Cons (Hit { hidx = fi, hval = VMsg (Msg { mtype = f.fsub, mhits = reverse sub }) }) acc)
-                          else
-                            let n = read-varint b c lim in
-                            let s = cursor-at c in
-                            let end = wrapping-add-i64 s n in
-                            if not (cursor-ok c) || n < 0 || lim < end || end < s then let _ = cursor-fail c in acc
-                              else
-                                let sub = parse pool sm b c end (-1) (depth - 1) (fuel c end) Nil in
-                                if cursor-ok c && eq-i64 (cursor-at c) end then
-                                    parse pool m b c lim group depth (k - 1) (Cons (Hit { hidx = fi, hval = VMsg (Msg { mtype = f.fsub, mhits = reverse sub }) }) acc)
-                                  else let _ = cursor-fail c in acc
-                    else if wire-ok f wt then parse pool m b c lim group depth (k - 1) (scalar pool f fi b c lim p wt acc)
-                    else if wt == 2 && f.frep && packable-kind f.fkind then parse pool m b c lim group depth (k - 1) (packed pool f fi b c lim acc)
-                    else parse pool m b c lim group depth (k - 1) (unknown b c lim p wt num (depth - 1) acc)
+              let next =
+                    case message-field m fi of
+                      None -> unknown b c lim p wt num (depth - 1) acc
+                      Some f ->
+                        if (f.fkind == 11 || f.fkind == 10) && wire-ok f wt then
+                          case pool-message pool f.fsub of
+                            None -> let _ = cursor-fail c in acc
+                            Some sm ->
+                              if wt == 3 then
+                                let sub = parse pool sm b c lim num (depth - 1) (fuel c lim) Nil in
+                                Cons (nested f fi sub) acc
+                                else
+                                  let n = read-varint b c lim in
+                                  let s = cursor-at c in
+                                  let end = wrapping-add-i64 s n in
+                                  if not (cursor-ok c) || n < 0 || lim < end || end < s then let _ = cursor-fail c in acc
+                                    else
+                                      let sub = parse pool sm b c end (-1) (depth - 1) (fuel c end) Nil in
+                                      if cursor-ok c && eq-i64 (cursor-at c) end then Cons (nested f fi sub) acc
+                                        else let _ = cursor-fail c in acc
+                          else if wire-ok f wt then scalar pool f fi b c lim p wt acc
+                          else if wt == 2 && f.frep && packable-kind f.fkind then packed pool f fi b c lim acc
+                          else unknown b c lim p wt num (depth - 1) acc in
+              parse pool m b c lim group depth (k - 1) next
+
+-- | Message field `f` (position `fi`) holding the fields `sub`, newest first.
+nested: Field -> I64 -> List Hit -> Hit
+nested f fi sub = Hit { hidx = fi, hval = VMsg (Msg { mtype = f.fsub, mhits = reverse sub }) }
 
 wire-ok: Field -> I64 -> Bool
 wire-ok f wt = eq-i64 f.fwire wt
@@ -354,7 +362,7 @@ field-size pool m f s hs w depth i =
         Nil -> 0
         Cons h rest -> case h.hval of
           VMsg x -> if has-hit s rest i then
-              (case merged m s w i (if s then -1 else f.foneof) None of
+              (case merged m s w i (if s then -1 else f.foneof) of
                 None -> 0
                 Some sub -> framed-size f (msg-size pool sub depth))
             else framed-size f (msg-size pool x depth)
@@ -366,23 +374,38 @@ field-size pool m f s hs w depth i =
       Cons h _ -> if f.fpresence || not (is-default h.hval) then value-size f h.hval else 0
 
 -- | Every value of the message field at `i` in `w` (wire order) merged in order,
--- or `None` when it has none. One value is returned as it is. `o` is the field's oneof, or
--- -1: another member of it clears what came before, as parsing does. Hits in field order
--- (`s`) hold no other member between two of one field's, so there `o` is -1.
-merged: Message -> Bool -> List Hit -> I64 -> I64 -> Option Msg -> Option Msg
-merged m s w i o acc = case w of
+-- or `None` when it has none. `o` is the field's oneof, or -1: another member of it
+-- clears what came before, as parsing does. Hits in field order (`s`) hold no other
+-- member between two of one field's, so there `o` is -1.
+merged: Message -> Bool -> List Hit -> I64 -> I64 -> Option Msg
+merged m s w i o = case merged-newest m s w i o None of
+  None -> None
+  Some x -> Some (Msg { mtype = x.mtype, mhits = reverse x.mhits })
+
+-- | The same onto `acc`, its hits newest first, so that each value's are moved once.
+merged-newest: Message -> Bool -> List Hit -> I64 -> I64 -> Option Msg -> Option Msg
+merged-newest m s w i o acc = case w of
   Nil -> acc
   Cons h rest ->
-    if eq-i64 h.hidx i then
-        (case h.hval of
-          VMsg x -> merged m s rest i o (case acc of
-            None -> Some x
-            Some a -> Some (msg-merge a x))
-          VInt _ -> merged m s rest i o acc
-          VSpan _ _ _ -> merged m s rest i o acc
-          VRaw _ _ _ -> merged m s rest i o acc)
-      else if s && i < h.hidx then acc
-      else merged m s rest i o (if in-oneof m o h.hidx then None else acc)
+    if (not (eq-i64 h.hidx i)) && s && i < h.hidx then acc
+      else merged-newest m s rest i o (merged-step m i o h acc)
+
+-- | `acc` after hit `h`.
+merged-step: Message -> I64 -> I64 -> Hit -> Option Msg -> Option Msg
+merged-step m i o h acc =
+  if eq-i64 h.hidx i then
+      (case h.hval of
+        VMsg x -> Some (Msg { mtype = x.mtype, mhits = onto x.mhits (hits-of acc) })
+        VInt _ -> acc
+        VSpan _ _ _ -> acc
+        VRaw _ _ _ -> acc)
+    else if in-oneof m o h.hidx then None
+    else acc
+
+hits-of: Option Msg -> List Hit
+hits-of got = case got of
+  None -> Nil
+  Some x -> x.mhits
 
 -- | Whether the field at `i` is a member of oneof `o`; no field is of a negative one.
 in-oneof: Message -> I64 -> I64 -> Bool
@@ -528,7 +551,7 @@ field-write pool m f s hs w out p depth i =
         Nil -> p
         Cons h rest -> case h.hval of
           VMsg x -> if has-hit s rest i then
-              (case merged m s w i (if s then -1 else f.foneof) None of
+              (case merged m s w i (if s then -1 else f.foneof) of
                 None -> p
                 Some sub -> framed-write pool f sub out p depth)
             else framed-write pool f x out p depth
