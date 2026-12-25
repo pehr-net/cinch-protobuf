@@ -55,12 +55,28 @@ failure list, so every case it sends counts:
 
 | Suite | Passed | Skipped | Failed |
 | --- | --- | --- | --- |
-| Binary (proto2, proto3, editions 2023 and unstable) | 2866 | 2924 | 0 |
+| Binary and JSON (proto2, proto3, editions 2023 and unstable) | 2866 | 2924 | 0 |
 | Text format | 0 | 909 | 0 |
 
-The skipped cases are those whose input or output is JSON or text format (2026-12-23, Stage 3
-`--opt 2` and `--opt 0` both). `run.py conformance` prints the runner's summary and brings
-its full report back to `scratch/conformance/runner.txt`.
+The runner has two suites and always runs both. This library reads and writes the binary format
+only, so the testee answers "skipped" to every case that hands it JSON or text format or asks for
+one back, and to no other. By the formats each case's name states:
+
+| Suite | Handed in | Asked back | Cases | Passed | Skipped |
+| --- | --- | --- | --- | --- | --- |
+| Binary and JSON | Binary | Binary | 2075 | 2075 | 0 |
+| Binary and JSON | Malformed binary | A parse error | 791 | 791 | 0 |
+| Binary and JSON | Binary | JSON | 1246 | 0 | 1246 |
+| Binary and JSON | JSON | Binary, JSON or an error | 1678 | 0 | 1678 |
+| Text format | Binary | Text format | 16 | 0 | 16 |
+| Text format | Text format | Binary, text format or an error | 893 | 0 | 893 |
+
+So every binary case the runner sends passes, in proto2, proto3 and editions alike, up to edition
+2023 and the unstable one. The text format suite shows nothing about this library. Its counts and the binary suite's are
+from 2026-12-24, Stage 3 `--opt 2`; `--opt 0` gave the same totals on 2026-12-23.
+
+`run.py conformance` prints the runner's summary, with the cases sent and skipped by format and
+syntax, and brings its full report (4.5 MB) back to `scratch/conformance/runner.txt`.
 
 ## Speed
 
@@ -128,7 +144,27 @@ Each round is a faint dot and each median a large one with its 95% interval; the
 Every difference is significant at p < 0.05 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
 <!-- portbench:end -->
 
-Where the time goes (callgrind over `profile.cinch`, 200 of each workload): about a third in
+### Instructions per call
+
+`run.py counts` runs each library alone on the same cases under callgrind. Each figure is the
+difference between two runs over the 200 calls between them, so start-up is in none; two such
+differences agreed to the instruction. Counts are not times: they leave out cache misses and
+how many instructions the processor runs at once.
+
+| Case | cinch-protobuf | prost | upb, from Python | Cinch / prost | Cinch / upb |
+| --- | --- | --- | --- | --- | --- |
+| decode/verified | 1,642,453 | 237,344 | 1,104,804 | 6.92 | 1.49 |
+| decode/trusted | 1,179,449 | | | | |
+| encode | 716,608 | 54,422 | 70,043 | 13.17 | 10.23 |
+
+2026-12-24 on chatg, prost 0.14.6, protobuf 7.37.1, `--opt 2`. The compiler is upstream `dd48b4847` with
+two of our patches, 0011 and the first form of 0074, shared compiler key `d411d2552b5769e5`. 0074
+is being corrected for 32-bit targets; if that changes the x86-64 code, these are run again. upb's
+decode includes the Python calls that read each field.
+
+### Where the time goes
+
+By callgrind over `profile.cinch`, 200 of each workload, before the counts above: about a third in
 freeing values as their counts reach zero, a fifth in reference count changes, 8% in varint
 reads. A decoded message is a list of values, one cons cell and one boxed value per field
 occurrence; prost decodes into a struct whose fields are already laid out. Narrowing that gap
@@ -153,6 +189,7 @@ flag; that work waits to be ranked against the other ports'.
   run.py conformance        # the conformance suite against testee.cinch; its report into scratch/conformance/
   run.py compare            # the speed table (a timing step)
   run.py profile            # callgrind over profile.cinch
+  run.py counts             # instructions per call beside prost and upb
   ```
 
 - **The compiler of record is Stage 3 at upstream plus the Cinch Patch Series**, the

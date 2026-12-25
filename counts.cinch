@@ -1,0 +1,77 @@
+-- | One case of compare.cinch by one library, alone in a process, for counting its instructions
+-- (steps/counts.sh runs it under callgrind): `counts CASE LIBRARY CALLS`, CASE one of
+-- decode/verified, decode/trusted and encode, LIBRARY one of cinch-protobuf, prost and upb,
+-- CALLS one of 200, 400 and 600. Each library is called as compare.cinch calls it, on the same
+-- bytes. Prints the answer, which every library must give alike.
+--
+-- Exit status: 0 done; 2 the descriptor set or the input is missing; 3 the Python runtime is
+-- not upb; 64 the arguments are none of these.
+
+import bench/order
+import bench/routes
+import data/bytes as bytes
+import data/core
+import data/list as list
+import data/path as path
+import data/result as result
+import data/string as string
+import effect/file as file
+import effect/process as process
+import protobuf/schema
+import protobuf/wire
+import tests/check (i64-text)
+
+-- | The whole of the file at `path` (under 4 MiB), or no bytes.
+slurp: String -> [IO] Bytes
+slurp path = do
+  opened <- file/open (path/from-string path)
+  case opened of
+    Err _ -> bytes/new 0
+    Ok f -> do
+      got <- file/read f 4194304
+      closed <- file/close f
+      case got of
+        Err _ -> bytes/new 0
+        Ok b -> b
+
+calls-of: String -> I64
+calls-of s = if s == "200" then 200 else if s == "400" then 400 else if s == "600" then 600 else 0
+
+by-cinch: Pool -> Bytes -> String -> I64 -> I64
+by-cinch pool x workload n =
+  let t = pool-message-named pool "bench.Order" in
+  if workload == "encode" then write-encoded pool t x (nat-of n)
+    else if workload == "decode/trusted" then read-view x 0 (nat-of n)
+    else read-decoded pool t x 0 (nat-of n)
+
+told: I64 -> [IO] Int
+told answer = do
+  _ <- ioWrite (string/to-bytes (string/concat (i64-text answer) "\n"))
+  0
+
+-- | The case by this library, prost or upb.
+one: Bytes -> Bytes -> String -> String -> I64 -> [IO] Int
+one set x workload name n =
+  if name == "cinch-protobuf" then
+      (case pool-load set of
+        None -> 2
+        Some pool -> told (by-cinch pool x workload n))
+    else if name == "prost" then do
+      a <- (if workload == "encode" then prost-write x n else prost-read x n)
+      told a
+    else do
+      ready <- upb-ready ()
+      a <- (if ready then upb-run set x (if workload == "encode" then 1 else 0) n else 0)
+      if ready then told a else 3
+
+main: [IO] Int
+main = do
+  words <- process/args
+  case words of
+    Ok (Cons workload (Cons name (Cons calls Nil))) -> do
+      set <- slurp "gen/bench.pb"
+      x <- example-input ()
+      if eq-i64 (calls-of calls) 0 then 64
+        else if eq-i64 (bytes/len-i64 x) 0 || eq-i64 (bytes/len-i64 set) 0 then 2
+        else one set x workload name (calls-of calls)
+    _ -> 64

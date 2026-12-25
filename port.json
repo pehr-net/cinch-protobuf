@@ -1,6 +1,6 @@
 {
  "port": "cinch-protobuf",
- "ship": ["port.json", "steps", "upstream.json", "main.cinch", "testee.cinch", "compare.cinch", "profile.cinch",
+ "ship": ["port.json", "steps", "upstream.json", "main.cinch", "testee.cinch", "compare.cinch", "counts.cinch", "profile.cinch",
           "protobuf", "tests", "proofs", "conformance", "bench",
           "competitors/Cargo.toml", "competitors/src", "routes/crates/Cargo.toml", "routes/crates/Cargo.lock"],
  "sources": {"cinch-bindings": {"ship": ["project"]}},
@@ -18,7 +18,9 @@
               "sandbox": "build", "script": "steps/compare.sh", "timing": true,
               "bring_back": [{"from": "record.json", "to": "bench/results/", "as": "record"}]},
   "profile": {"help": "callgrind over profile.cinch, this library alone; the top of the annotation printed",
-              "sandbox": "build", "script": "steps/profile.sh"}
+              "sandbox": "build", "script": "steps/profile.sh"},
+  "counts": {"help": "instructions per call of this library, prost and upb in each of compare's cases, by callgrind",
+             "sandbox": "build", "script": "steps/counts.sh"}
  },
  "environment": {
   "trusted-base": {
