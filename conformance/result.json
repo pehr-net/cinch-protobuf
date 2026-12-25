@@ -1,0 +1,22 @@
+{
+ "suite": "protobuf v37.1's conformance_test_runner, its binary cases; the cases in JSON or text format are skipped",
+ "passed": 2866,
+ "total": 2866,
+ "date": "2026-12-25",
+ "sections": {
+  "binary in, binary out": {
+   "passed": 2075,
+   "total": 2075
+  },
+  "malformed binary refused": {
+   "passed": 791,
+   "total": 791
+  },
+  "JSON in or out": {
+   "skipped": 2924
+  },
+  "text format in or out": {
+   "skipped": 909
+  }
+ }
+}
