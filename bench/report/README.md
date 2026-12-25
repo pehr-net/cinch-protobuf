@@ -36,7 +36,7 @@ Each round is a faint dot and each median a large one with its 95% interval; the
 
 Every difference is significant at p < 0.05 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
 
-Not like for like: in decode/verified, prost checks varints within 64 bits and a known field's wire type, which Cinch does not, and Cinch checks tags of at most five bytes, which prost does not; in encode, Cinch checks string bounds and nesting depth, which prost does not; in encode, upb checks required fields, which Cinch does not, and Cinch checks string bounds, which upb does not.
+Not like for like: prost checks varints within 64 bits and a known field's wire type, which Cinch does not, and Cinch checks tags of at most five bytes, which prost does not (in decode/verified); Cinch checks string bounds and nesting depth, which prost does not (in encode); upb checks required fields, which Cinch does not, and Cinch checks string bounds, which upb does not (in encode).
 
 What each checks of its input:
 
@@ -80,17 +80,7 @@ Each round is a faint dot and each median a large one with its 95% interval; the
 
 Every difference is significant at p < 0.05 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
 
-Not like for like: in decode/verified, prost checks varints within 64 bits and a known field's wire type, which Cinch does not, and Cinch checks tags of at most five bytes, which prost does not; in encode, Cinch checks string bounds and nesting depth, which prost does not; in encode, upb checks required fields, which Cinch does not, and Cinch checks string bounds, which upb does not.
-
-What each checks of its input:
-
-- `decode/verified`, cinch-protobuf: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, UTF-8, tags of at most five bytes (read in the source, protobuf/message.cinch, view.cinch and wire.cinch at 3e8e4fbd1: decode)
-- `decode/verified`, prost: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, UTF-8, varints within 64 bits, a known field's wire type (read in the source, prost 0.14.6, src/message.rs (merge), src/encoding.rs and src/encoding/varint.rs)
-- `decode/verified`, upb: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, UTF-8, tags of at most five bytes (read in the source, protobuf v37.1 (Python's protobuf 7.37.1), python/message.c (MergeFromString), upb/wire/decode.c, reader.c and internal/reader.h)
-- `decode/trusted`, cinch-protobuf: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, tags of at most five bytes (read in the source, protobuf/view.cinch and wire.cinch at 3e8e4fbd1, as bench/order.cinch's view-answer calls them)
-- `encode`, cinch-protobuf: string bounds, nesting depth (read in the source, protobuf/message.cinch at 3e8e4fbd1: encode)
-- `encode`, prost: nothing (read in the source, prost 0.14.6, src/message.rs (encode_to_vec) and src/encoding.rs)
-- `encode`, upb: required fields, nesting depth (read in the source, protobuf v37.1 (Python's protobuf 7.37.1), python/message.c (SerializeToString) and upb/wire/internal/encoder.c)
+This record does not say, for every case, whether Cinch and prost or upb check the same things of their input, so part of a difference may be work one of them does not do.
 
 ## cinch-protobuf against prost: from 5.6x slower (decode/verified) to 31x slower (encode) (time per call, lower is faster): decode and encode a 3 KB Protocol Buffers message (bench.Order) · protobuf/compare/2026-12-23T1527-cincha · Preliminary: not reviewed for integrity
 
@@ -126,19 +116,7 @@ Each round is a faint dot and each median a large one with its 95% interval; the
 
 Every difference is significant at p < 0.001 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
 
-Not like for like: in decode/verified, prost checks varints within 64 bits and a known field's wire type, which Cinch does not, and Cinch checks tags of at most five bytes, which prost does not; in encode, Cinch checks string bounds and nesting depth, which prost does not; in encode, upb checks required fields, which Cinch does not, and Cinch checks string bounds, which upb does not.
-
-This record does not say, for every case, whether Cinch and prost-shim or upb-shim check the same things of their input, so part of a difference may be work one of them does not do.
-
-What each checks of its input:
-
-- `decode/verified`, cinch-protobuf: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, UTF-8, tags of at most five bytes (read in the source, protobuf/message.cinch, view.cinch and wire.cinch at 3e8e4fbd1: decode)
-- `decode/verified`, prost: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, UTF-8, varints within 64 bits, a known field's wire type (read in the source, prost 0.14.6, src/message.rs (merge), src/encoding.rs and src/encoding/varint.rs)
-- `decode/verified`, upb: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, UTF-8, tags of at most five bytes (read in the source, protobuf v37.1 (Python's protobuf 7.37.1), python/message.c (MergeFromString), upb/wire/decode.c, reader.c and internal/reader.h)
-- `decode/trusted`, cinch-protobuf: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, tags of at most five bytes (read in the source, protobuf/view.cinch and wire.cinch at 3e8e4fbd1, as bench/order.cinch's view-answer calls them)
-- `encode`, cinch-protobuf: string bounds, nesting depth (read in the source, protobuf/message.cinch at 3e8e4fbd1: encode)
-- `encode`, prost: nothing (read in the source, prost 0.14.6, src/message.rs (encode_to_vec) and src/encoding.rs)
-- `encode`, upb: required fields, nesting depth (read in the source, protobuf v37.1 (Python's protobuf 7.37.1), python/message.c (SerializeToString) and upb/wire/internal/encoder.c)
+This record does not say, for every case, whether Cinch and prost or prost-shim or upb or upb-shim check the same things of their input, so part of a difference may be work one of them does not do.
 
 ## cinch-protobuf against prost: from 3.0x slower (decode/trusted) to 26x slower (encode) (time per call, lower is faster): decode and encode a 3 KB Protocol Buffers message (bench.Order) · protobuf/compare/2026-12-23T1329-cincha · Preliminary: not reviewed for integrity
 
@@ -172,16 +150,6 @@ Each round is a faint dot and each median a large one with its 95% interval; the
 
 Every difference is significant at p < 0.001 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
 
-Not like for like: in decode/trusted, Cinch reads trusted input and prost verified; in decode/trusted, Cinch reads trusted input and upb verified; in decode/verified, prost checks varints within 64 bits and a known field's wire type, which Cinch does not, and Cinch checks tags of at most five bytes, which prost does not; in encode, Cinch checks string bounds and nesting depth, which prost does not; in encode, upb checks required fields, which Cinch does not, and Cinch checks string bounds, which upb does not.
+Not like for like: Cinch reads trusted input and prost verified (in decode/trusted); Cinch reads trusted input and upb verified (in decode/trusted).
 
 This record does not say, for every case, whether Cinch and prost or upb check the same things of their input, so part of a difference may be work one of them does not do.
-
-What each checks of its input:
-
-- `decode/verified`, cinch-protobuf: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, UTF-8, tags of at most five bytes (read in the source, protobuf/message.cinch, view.cinch and wire.cinch at 3e8e4fbd1: decode)
-- `decode/verified`, prost: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, UTF-8, varints within 64 bits, a known field's wire type (read in the source, prost 0.14.6, src/message.rs (merge), src/encoding.rs and src/encoding/varint.rs)
-- `decode/verified`, upb: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, UTF-8, tags of at most five bytes (read in the source, protobuf v37.1 (Python's protobuf 7.37.1), python/message.c (MergeFromString), upb/wire/decode.c, reader.c and internal/reader.h)
-- `decode/trusted`, cinch-protobuf: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, tags of at most five bytes (read in the source, protobuf/view.cinch and wire.cinch at 3e8e4fbd1, as bench/order.cinch's view-answer calls them)
-- `encode`, cinch-protobuf: string bounds, nesting depth (read in the source, protobuf/message.cinch at 3e8e4fbd1: encode)
-- `encode`, prost: nothing (read in the source, prost 0.14.6, src/message.rs (encode_to_vec) and src/encoding.rs)
-- `encode`, upb: required fields, nesting depth (read in the source, protobuf v37.1 (Python's protobuf 7.37.1), python/message.c (SerializeToString) and upb/wire/internal/encoder.c)
