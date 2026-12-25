@@ -18,11 +18,17 @@ authors.** It is not affiliated with or endorsed by Google, the Protocol Buffers
 the Cinch project. Protocol Buffers' encoding specification, `protoc` and the conformance
 suite are authoritative: where this library disagrees with them, the bug is ours.
 
-**Known fault, 2026-12-25: a large message ends the caller's process. Do not release the packages.**
-Called from Rust or Python on a 2 MiB stack, which is what a Rust thread has, `validate` and
-`reencode` crash on a message of 16 MiB: something in the decoder takes stack for each field it
-reads. The size at which it starts is not measured yet, and neither is a Cinch program's, whose
-stack is much larger. It is outside the claims proved below, which leave running out of stack out.
+**Known fault, 2026-12-25: a long message ends the caller's process. Do not release the packages, or
+decode untrusted input.** Decoding takes stack for each field, about 354 bytes, so what counts is how
+many fields a message has. Called from Python, `validate` and `reencode` alike:
+
+| Stack | Smallest possible fields, 2 bytes each | A test case's message, repeated |
+| --- | --- | --- |
+| 2 MiB, a Rust thread's | crashes above 11.8 KB | crashes above 180 KB |
+| 8 MiB, a main thread's | crashes above 47 KB | crashes above 723 KB |
+
+A Cinch program has not been measured. This is outside the claims proved below, which leave running
+out of stack out.
 
 ## What works
 

@@ -59,7 +59,8 @@ The binary format only: no JSON and no text format. Every call reads the descrip
 A description is taken as `protoc` wrote it: one damaged part way through may be read as far as
 it goes. The built library is for Linux on x86-64.
 
-**A large message can end your process.** One of 16 MiB does on a stack of 2 MiB, a Rust thread's;
-where it starts is not measured yet. Do not use this on large or untrusted input until it is mended.
+**A long message can end your process.** Decoding takes stack for each field: 12 KB of the smallest
+fields is enough on a stack of 2 MiB, a Rust thread's, and 48 KB on one of 8 MiB. Do not use this on
+untrusted input until it is mended.
 
 Not affiliated with or endorsed by Google or the Protocol Buffers project.
