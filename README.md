@@ -117,13 +117,27 @@ ASCII, 128 packed signed codes (some negative, so ten-byte varints), a nested ad
 double and a bool. Three cases, each round running every library in turn:
 
 - **decode/verified**: 5,000 reads, each summing the same fields. This library decodes into
-  a message first, checking everything decoding checks (UTF-8 included), as prost and upb do.
+  a message first, UTF-8 included, as prost and upb do ("What each library checks", below).
 - **decode/trusted**: the same reads, this library's straight from the bytes through
   `protobuf/view`, checking only that each load is in bounds: a read of input already
   verified. prost and upb have no such read, so the case is this library's alone and has no
   ratio.
 - **encode**: the order decoded once, then encoded 20,000 times. Every library writes the
   same bytes.
+
+**What each library checks** was read in its source, prost 0.14.6 and protobuf v37.1, and is listed in
+`bench/checks.json`. **The checks are not all equal:**
+
+- **Reading:** all three check that lengths stay within the input, varints of at most ten bytes, field number 0, wire
+  types, how groups end, nesting of at most 100 levels, and UTF-8 in every string. prost alone refuses a varint
+  beyond 64 bits, and a known field that comes with another wire type, which this library and upb keep as an unknown
+  field. This library and upb refuse a tag longer than five bytes, which prost reads. None of the three checks
+  required fields while reading.
+- **Unknown fields:** this library and upb keep them, and prost drops them. The timed message has none.
+- **Writing:** prost checks nothing. This library checks that each string lies within the buffer that holds it, and the
+  nesting depth. upb checks required fields, of which this message has none, and the depth. None checks UTF-8 again.
+
+These differences can't be switched off in prost or upb, and the time they account for has not been measured.
 
 The program calls prost and upb the way a Rust or Python program calls this library: through
 cinch-bindings' `crates` and `pypi` routes (`bench/routes.cinch`, `routes/crates`). prost 0.14.6
