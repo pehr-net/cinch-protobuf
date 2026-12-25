@@ -235,7 +235,8 @@ Numbers are the friction log's (cinch-patch-series, friction.md), which holds ea
 - 39: Stage 3 resolves the standard library from a pinned, older copy, whose `data/string` has no
   `string/from-bytes-range`. A copy and then `string/from-bytes` works.
 - 47 and 48: `compare.cinch` holds prost's and upb's messages through cinch-bindings' routes, where a
-  continuation the program writes cannot take a `Held`, and a `let` of one can fail to compile.
+  continuation the program writes could not take a `Held` (47, not reproduced on Cinch at
+  `078988572`), and a `let` of one can fail to compile (48).
 - 55 and 56: the decoder has no growable array it can build cheaply, and returning two values
   allocates, so it keeps its position in a heap cell ("Where the time goes", above).
 
