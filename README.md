@@ -22,6 +22,10 @@ suite are authoritative: where this library disagrees with them, the bug is ours
 | A view: reading chosen fields straight from the bytes, building nothing | Written | The bench, which requires the same answer as prost and upb |
 | JSON and text format | Not yet | The suite's JSON and text cases are answered "skipped" |
 
+**Known fault.** When a oneof's message member is set, another member replaces it, and the first is
+set again, the message read keeps fields from its first setting. protoc's rule is that it starts
+empty. The conformance suite has no case for it.
+
 **Groups, by rule.** A group the description declares (proto2 `group`, or an editions field
 with `message_encoding = DELIMITED`) is decoded and encoded as a message. A group in a field
 the description does not know is skipped over, matched start to end, and kept with the other
@@ -151,20 +155,32 @@ difference between two runs over the 200 calls between them, so start-up is in n
 differences agreed to the instruction. Counts are not times: they leave out cache misses and
 how many instructions the processor runs at once.
 
+On upstream's Cinch, `dd48b4847`, unchanged:
+
 | Case | cinch-protobuf | prost | upb, from Python | Cinch / prost | Cinch / upb |
 | --- | --- | --- | --- | --- | --- |
-| decode/verified | 1,642,453 | 237,344 | 1,104,804 | 6.92 | 1.49 |
-| decode/trusted | 1,179,449 | | | | |
-| encode | 716,608 | 54,422 | 70,043 | 13.17 | 10.23 |
+| decode/verified | 2,268,485 | 237,352 | 1,103,655 | 9.56 | 2.06 |
+| decode/trusted | 2,460,128 | | | | |
+| encode | 575,904 | 54,437 | 70,047 | 10.58 | 8.22 |
 
-2026-12-24 on chatg, prost 0.14.6, protobuf 7.37.1, `--opt 2`. The compiler is upstream `dd48b4847` with
-two of our patches, 0011 and the first form of 0074, shared compiler key `d411d2552b5769e5`. 0074
-is being corrected for 32-bit targets; if that changes the x86-64 code, these are run again. upb's
-decode includes the Python calls that read each field.
+On the same with two of our patches, 0011 and the first form of 0074, shared compiler key
+`d411d2552b5769e5`:
+
+| Case | cinch-protobuf | prost | upb, from Python | Cinch / prost | Cinch / upb |
+| --- | --- | --- | --- | --- | --- |
+| decode/verified | 1,646,651 | 237,344 | 1,104,804 | 6.94 | 1.49 |
+| decode/trusted | 1,179,449 | | | | |
+| encode | 467,400 | 54,422 | 70,043 | 8.59 | 6.67 |
+
+2026-12-24 on chatg, prost 0.14.6, protobuf 7.37.1, `--opt 2`. 0074 is being corrected for 32-bit
+targets; if that changes the x86-64 code, the second table is run again. upb's decode includes the
+Python calls that read each field. On unchanged Cinch the trusted decode costs more than the
+verified one, which has not been looked into.
 
 ### Where the time goes
 
-By callgrind over `profile.cinch`, 200 of each workload, before the counts above: about a third in
+By callgrind over `profile.cinch`, 200 of each workload, before the counts above and before the
+encoder was rewritten: about a third in
 freeing values as their counts reach zero, a fifth in reference count changes, 8% in varint
 reads. A decoded message is a list of values, one cons cell and one boxed value per field
 occurrence; prost decodes into a struct whose fields are already laid out. Narrowing that gap
