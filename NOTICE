@@ -3,8 +3,18 @@ Copyright 2026 Pehr Anderson
 
 Licensed under the Apache License, Version 2.0; see LICENSE.
 
-An implementation of the Protocol Buffers binary wire format (protocolbuffers/protobuf,
-BSD-3-Clause, copyright Google Inc.) in Cinch, written in deference to its authors. No
-protobuf source is vendored: the conformance suite's protos and runner are fetched and
-built on the test VM. Not affiliated with or endorsed by Google, the Protocol Buffers
-project or the Cinch project.
+An implementation of the Protocol Buffers binary wire format in Cinch, written in deference to
+its authors.
+
+Written from the encoding and field presence guides of protobuf.dev
+(protocolbuffers/protocolbuffers.github.io, BSD-3-Clause, Copyright 2021 Google Inc.) and the
+schema files descriptor.proto and conformance.proto of Protocol Buffers
+(protocolbuffers/protobuf v37.1, BSD-3-Clause, Copyright 2008 Google Inc.). The nesting limit of
+100 is protobuf's own default, and the encoder sizes a message and then writes it, as protobuf's
+own runtimes do.
+
+Nothing is copied from either. Fetched when a step needs them and never copied here: protobuf's
+source, for its conformance suite and protoc, and the libraries they build with (steps/env.sh);
+and the libraries this one is timed against, prost and Python's protobuf.
+
+Not affiliated with or endorsed by Google, the Protocol Buffers project or the Cinch project.

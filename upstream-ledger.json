@@ -1,0 +1,31 @@
+{
+ "upstreams": {
+  "protobuf": {
+   "since": "cd9ea386b0feb3983d4e9ea59bd5c07bd36f8183",
+   "pin_checked": "cd9ea386b0feb3983d4e9ea59bd5c07bd36f8183",
+   "commits": [],
+   "at_pin": [
+    {
+     "id": "json-and-text-format",
+     "what": "ProtoJSON and the text format, which the conformance suite tests: 2,924 of its binary and JSON cases, and the text suite's text cases, are answered \"skipped\" (conformance/)",
+     "ours": [
+      "testee.cinch"
+     ],
+     "class": "feature",
+     "disposition": "pending",
+     "why": "waits for a user of either format; this port is the binary wire format",
+     "recorded": "2026-12-24",
+     "paths": [
+      "conformance/conformance.proto"
+     ]
+    }
+   ]
+  },
+  "protobuf-docs": {
+   "since": "7ebe57b81235ff57a7eff85c1938666c0f319be2",
+   "pin_checked": "7ebe57b81235ff57a7eff85c1938666c0f319be2",
+   "commits": [],
+   "at_pin": []
+  }
+ }
+}
