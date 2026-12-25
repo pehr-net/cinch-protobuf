@@ -115,6 +115,30 @@ def extended_set(many):
     return descriptor_pb2.FileDescriptorSet(file=[f])
 
 
+NAMES = 'Bb', 'B', 'a', 'BA', 'A', 'Ba', 'AA'
+
+
+def names_set():
+    """Messages whose names begin alike, declared in no order, a nested `N` in each, extensions of them all in turn,
+    and `Pick`, which holds one of each. Message i alone declares the numbers i + 1 (its own), 100 + i and 120 - i
+    (extensions), so what is written back says which message each name led to."""
+    f = descriptor_pb2.FileDescriptorProto(name='names.proto', package='routes')
+    pick = f.message_type.add(name='Pick')
+    for i, name in enumerate(NAMES):
+        m = f.message_type.add(name=name)
+        m.field.append(field('own', i + 1, F.TYPE_INT32))
+        m.extension_range.add(start=100, end=121)
+        m.nested_type.add(name='N').field.append(field('own', i + 11, F.TYPE_INT32))
+        pick.field.extend([field(f'm{i}', i + 1, F.TYPE_MESSAGE, of=f'.routes.{name}'),
+                           field(f'n{i}', i + 11, F.TYPE_MESSAGE, of=f'.routes.{name}.N')])
+    for number in (lambda i: 120 - i, lambda i: 100 + i):
+        for i, name in enumerate(NAMES):
+            x = field(f'x{number(i)}', number(i), F.TYPE_INT32)
+            x.extendee = f'.routes.{name}'
+            f.extension.append(x)
+    return descriptor_pb2.FileDescriptorSet(file=[f])
+
+
 def varint(n):
     out = b''
     while n > 127:
@@ -183,6 +207,7 @@ def main():
     c.describe('wide.pb', wide_set(many_declared))
     c.describe('types.pb', types_set(many_declared))
     c.describe('extended.pb', extended_set(many_declared))
+    c.describe('names.pb', names_set())
     order, node = ('order.pb', 'bench.Order'), ('tree.pb', 'routes.Node')
     choice = 'choice.pb', 'routes.Choice'
 
@@ -222,6 +247,9 @@ def main():
         c.judged(name, b'\x08' + varint(value) + b'\x12' + varint(len(last)) + last, 'wide.pb', 'routes.Pick', good=True)
     c.judged('last-of-many-types', b'\x08\x05\x12\x00', 'types.pb', 'routes.Pick', good=True)
     c.judged('last-of-many-extensions', varint((20000 + many_declared - 1) << 3) + b'\x07\x08\x01', 'extended.pb', 'routes.Base', good=True)
+    every = b''.join(varint(n << 3) + b'\x01' for n in [*range(120, 99, -1), *range(20, 0, -1)])
+    c.judged('names-alike', b''.join(varint(n << 3 | 2) + varint(len(every)) + every for n in [*range(1, 8), *range(11, 18)]),
+             'names.pb', 'routes.Pick', good=True)
     c.judged('many-fields-cut-short', b'\x08\x01' * many + b'\x08', *order, good=False)
 
     c.judged('nested-101', nested(101), *node, good=False)
