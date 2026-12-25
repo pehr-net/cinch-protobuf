@@ -78,6 +78,19 @@ def choice_set():
     return descriptor_pb2.FileDescriptorSet(file=[f])
 
 
+def wide_set(many):
+    """A message with `many` fields, declared highest number first, a closed enum of as many values, and `Pick`,
+    which holds one of each: what a schema reader that keeps stack for each declaration cannot hold. The fields are
+    proto3 bools, a byte each and no presence, since upb holds a message in 64 KB."""
+    wide = descriptor_pb2.FileDescriptorProto(name='wide.proto', package='routes', syntax='proto3')
+    numbers = [n for n in range(1, many + 1001) if not 19000 <= n < 20000]   # those are protobuf's own
+    wide.message_type.add(name='Wide').field.extend(field(f'f{n}', n, F.TYPE_BOOL) for n in reversed(numbers))
+    f = descriptor_pb2.FileDescriptorProto(name='pick.proto', package='routes', dependency=['wide.proto'])
+    f.enum_type.add(name='E').value.extend(descriptor_pb2.EnumValueDescriptorProto(name=f'V{i}', number=i) for i in range(many))
+    f.message_type.add(name='Pick').field.extend([field('e', 1, F.TYPE_ENUM, of='.routes.E'), field('wide', 2, F.TYPE_MESSAGE, of='.routes.Wide')])
+    return descriptor_pb2.FileDescriptorSet(file=[wide, f])
+
+
 def varint(n):
     out = b''
     while n > 127:
@@ -142,6 +155,8 @@ def main():
     c.describe('order.pb', order_set())
     c.describe('tree.pb', tree_set())
     c.describe('choice.pb', choice_set())
+    many_declared = 60_000
+    c.describe('wide.pb', wide_set(many_declared))
     order, node = ('order.pb', 'bench.Order'), ('tree.pb', 'routes.Node')
     choice = 'choice.pb', 'routes.Choice'
 
@@ -176,6 +191,9 @@ def main():
     inner = b'\x78\x00' * many
     c.judged('many-fields-merged', (b'\x3a' + varint(len(inner)) + inner) * 2, *order, good=True)
     c.judged('many-parts-of-one-message', b'\x3a\x03\x0a\x01A' * 200_000, *order, good=True)
+    last = varint((many_declared + 1000) << 3) + b'\x01'
+    for name, value in (('last-of-many-declared', many_declared - 1), ('past-many-declared', many_declared)):
+        c.judged(name, b'\x08' + varint(value) + b'\x12' + varint(len(last)) + last, 'wide.pb', 'routes.Pick', good=True)
     c.judged('many-fields-cut-short', b'\x08\x01' * many + b'\x08', *order, good=False)
 
     c.judged('nested-101', nested(101), *node, good=False)

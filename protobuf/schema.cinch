@@ -20,6 +20,7 @@
 -- itself is read with protobuf/view.
 
 import data/array as array
+import data/array-list (arraylist-from-list, arraylist-sort-by, arraylist-to-list)
 import data/bool as bool
 import data/bytes as bytes
 import data/core
@@ -152,7 +153,13 @@ scan-fields fs num i k = if k == 0 then -1 else
 
 -- | Whether enum `e` declares `v`.
 enum-has: Enum -> I64 -> Bool
-enum-has e v = any (\x -> x == v) e.evalues
+enum-has e v = holds e.evalues v
+
+-- | Whether `v` is in `xs`: a loop, where a fold's `any` takes stack for each element.
+holds: List I64 -> I64 -> Bool
+holds xs v = case xs of
+  Nil -> False
+  Cons x rest -> if eq-i64 x v then True else holds rest v
 
 -- Features ----------------------------------------------------------------------
 
@@ -324,10 +331,33 @@ build-message b msgs enums exts d =
   let s = d.dspan in
   let declared = map (\f -> build-field b msgs enums d.dctx f) (field-spans b s.sstart (span-end s) 2) in
   let extra = map (\x -> build-field b msgs enums x.dctx x.dspan) (filter (\x -> x.dname == d.dname) exts) in
-  let fields = sort-by (\x y -> if x.fnum < y.fnum then LT else if x.fnum == y.fnum then EQ else GT) (onto (reverse declared) extra) in
+  let fields = in-number-order (onto (reverse declared) extra) in
   let opts = field-spans b s.sstart (span-end s) 7 in
-  let is-map = any (\o -> eq-i64 (field-varint b o.sstart (span-end o) 7 0) 1) opts in
+  let is-map = map-entry b opts in
   Message { mname = d.dname, mfields = array/from-list fields, mlist = fields, mby = number-table fields, mmap = is-map }
+
+-- | Whether the MessageOptions in `opts` mark a map's entry.
+map-entry: Bytes -> List Span -> Bool
+map-entry b opts = case opts of
+  Nil -> False
+  Cons o rest -> if eq-i64 (field-varint b o.sstart (span-end o) 7 0) 1 then True else map-entry b rest
+
+-- | `fs` by field number: as they are when their numbers never fall, which is how most descriptions
+-- declare them, else sorted in place. Two fields of one number, which no valid description has, come
+-- in either order then.
+in-number-order: List Field -> List Field
+in-number-order fs =
+  if rising fs 0 then fs
+    else arraylist-to-list (arraylist-sort-by by-number (arraylist-from-list fs))
+
+by-number: Field -> Field -> Ordering
+by-number x y = if x.fnum < y.fnum then LT else if eq-i64 x.fnum y.fnum then EQ else GT
+
+-- | Whether the numbers of `fs` never fall, from `least` on.
+rising: List Field -> I64 -> Bool
+rising fs least = case fs of
+  Nil -> True
+  Cons f rest -> if f.fnum < least then False else rising rest f.fnum
 
 -- | Whether a field of `kind` may be written packed: every scalar.
 packable: I64 -> Bool
@@ -390,10 +420,18 @@ nth-decl ds i = case ds of
 -- the largest below 4096.
 number-table: List Field -> Bytes
 number-table fields =
-  let top = foldl (\m f -> if f.fnum < 4096 && m < f.fnum then f.fnum else m) 0 fields in
+  let top = top-number fields 0 in
   let t = bytes/new (nat-of (wrapping-mul-i64 (wrapping-add-i64 top 1) 2)) in
   let _ = fill-table t fields 1 in
   t
+
+-- | The largest number below 4096 in `fs`, or `most` when that is larger.
+top-number: List Field -> I64 -> I64
+top-number fs most = case fs of
+  Nil -> most
+  Cons f rest ->
+    let next = if f.fnum < 4096 && most < f.fnum then f.fnum else most in
+    top-number rest next
 
 fill-table: Bytes -> List Field -> I64 -> Unit
 fill-table t fs i = case fs of
