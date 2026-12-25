@@ -8,7 +8,7 @@ Cinch projects (cinch-ports' README, "Three projects").
 
 **Status: in development; nothing here is a release.** Built: the binary wire format, read and
 written, and two functions callable from Rust and Python (`validate`, `reencode`). Tested: Google's
-conformance suite for the binary format, this port's own suite, and 72 cases that give the same
+conformance suite for the binary format, this port's own suite, and 76 cases that give the same
 answers from Rust and Python. Proved: every byte access in bounds, no trap on any input, and an end
 to every loop; memory use and whole-message round trips are tested or argued, not proved. Not done:
 JSON and text format, and speed, where it is several times slower than prost.
@@ -23,9 +23,8 @@ has. Tested from Rust and Python on a stack of 2 MiB, a Rust thread's: 16 MiB in
 `validate` and `reencode`, a million bytes of the smallest possible fields, and from Python 8 MiB of
 them. Stack is outside the claims proved below, so this rests on those tests.
 
-**Known limit:** a type description in which one message declares more than about 65,000 fields ends the
-caller's process on that stack (65,023 pass, 65,535 do not), and so may an enum with very many values, which is
-read from the source and not measured. Take descriptions only from a source you trust.
+**Tested limit:** on that stack a type description with 60,000 fields in one message and 60,000 values in one
+enum is read and used (1.9 MB of it). Larger ones are not measured yet. Take descriptions only from a source you trust.
 
 ## What works
 
