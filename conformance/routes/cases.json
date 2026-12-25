@@ -56,7 +56,7 @@
   {"name": "validate/last-of-many-extensions", "export": "validate", "args": [{"file": "last-of-many-extensions.bin"}, {"file": "extended.pb"}, {"hex": "726f757465732e42617365"}], "accepted": true},
   {"name": "reencode/last-of-many-extensions", "export": "reencode", "args": [{"file": "last-of-many-extensions.bin"}, {"file": "extended.pb"}, {"hex": "726f757465732e42617365"}], "output_len": 6, "output_sha256": "c8148a31aed901a2d6248fa8fc9a0649659541a42f0b639c97bd8a7a4258d98d"},
   {"name": "validate/names-alike", "export": "validate", "args": [{"file": "names-alike.bin"}, {"file": "names.pb"}, {"hex": "726f757465732e5069636b"}], "accepted": true},
-  {"name": "reencode/names-alike", "export": "reencode", "args": [{"file": "names-alike.bin"}, {"file": "names.pb"}, {"hex": "726f757465732e5069636b"}], "output_len": 1542, "output_sha256": "483e38875b1c56ac394a1d734390a947f89d1ef28ddb9cec2797c93f9bce3ca8"},
+  {"name": "reencode/names-alike", "export": "reencode", "args": [{"file": "names-alike.bin"}, {"file": "names.pb"}, {"hex": "726f757465732e5069636b"}], "output_len": 1542, "output_sha256": "c29ef058345f536469cccc108cc18f64fee767c862d67d1233c9e47459e3bc74"},
   {"name": "validate/many-fields-cut-short", "export": "validate", "args": [{"file": "many-fields-cut-short.bin"}, {"file": "order.pb"}, {"hex": "62656e63682e4f72646572"}], "error": 1},
   {"name": "reencode/many-fields-cut-short", "export": "reencode", "args": [{"file": "many-fields-cut-short.bin"}, {"file": "order.pb"}, {"hex": "62656e63682e4f72646572"}], "error": 1},
   {"name": "validate/nested-101", "export": "validate", "args": [{"file": "nested-101.bin"}, {"file": "tree.pb"}, {"hex": "726f757465732e4e6f6465"}], "error": 1},

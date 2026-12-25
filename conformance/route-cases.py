@@ -247,9 +247,12 @@ def main():
         c.judged(name, b'\x08' + varint(value) + b'\x12' + varint(len(last)) + last, 'wide.pb', 'routes.Pick', good=True)
     c.judged('last-of-many-types', b'\x08\x05\x12\x00', 'types.pb', 'routes.Pick', good=True)
     c.judged('last-of-many-extensions', varint((20000 + many_declared - 1) << 3) + b'\x07\x08\x01', 'extended.pb', 'routes.Base', good=True)
-    every = b''.join(varint(n << 3) + b'\x01' for n in [*range(120, 99, -1), *range(20, 0, -1)])
-    c.judged('names-alike', b''.join(varint(n << 3 | 2) + varint(len(every)) + every for n in [*range(1, 8), *range(11, 18)]),
-             'names.pb', 'routes.Pick', good=True)
+    # In each message known fields go first, by number (upb writes extensions last number first), then the rest as they came.
+    sent, everything = [*range(120, 99, -1), *range(20, 0, -1)], lambda ns: b''.join(varint(n << 3) + b'\x01' for n in ns)
+    known = {i + 1: [i + 1, 100 + i, 120 - i] for i in range(len(NAMES))} | {i + 11: [i + 11] for i in range(len(NAMES))}
+    inside = lambda n, body: varint(n << 3 | 2) + varint(len(body)) + body
+    c.judged('names-alike', b''.join(inside(n, everything(sent)) for n in known), 'names.pb', 'routes.Pick', good=True,
+             ours=b''.join(inside(n, everything(ks + [x for x in sent if x not in ks])) for n, ks in known.items()))
     c.judged('many-fields-cut-short', b'\x08\x01' * many + b'\x08', *order, good=False)
 
     c.judged('nested-101', nested(101), *node, good=False)
