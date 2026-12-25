@@ -124,19 +124,8 @@ parse pool m b c lim group depth k acc =
                     else if wt == 2 && f.frep && packable-kind f.fkind then parse pool m b c lim group depth (k - 1) (packed pool f fi b c lim acc)
                     else parse pool m b c lim group depth (k - 1) (unknown b c lim p wt num (depth - 1) acc)
 
--- | The wire type field `f`'s values are written with, unpacked.
-wire-of: Field -> I64
-wire-of f =
-  let k = f.fkind in
-  if k == 1 || k == 6 || k == 16 then 1
-    else if k == 2 || k == 7 || k == 15 then 5
-    else if k == 9 || k == 12 then 2
-    else if k == 11 then (if f.fdelim then 3 else 2)
-    else if k == 10 then 3
-    else 0
-
 wire-ok: Field -> I64 -> Bool
-wire-ok f wt = eq-i64 (wire-of f) wt
+wire-ok f wt = eq-i64 f.fwire wt
 
 packable-kind: I64 -> Bool
 packable-kind k = not (k == 9 || k == 10 || k == 11 || k == 12)
@@ -189,7 +178,7 @@ packed pool f fi b c lim acc =
   let s = cursor-at c in
   let end = wrapping-add-i64 s n in
   if not (cursor-ok c) || n < 0 || lim < end || end < s then let _ = cursor-fail c in acc
-    else packed-from pool f fi b c end (wire-of f) acc (fuel c end)
+    else packed-from pool f fi b c end f.fwire acc (fuel c end)
 
 #[decreases(k)]
 packed-from: Pool -> Field -> I64 -> Bytes -> Bytes -> I64 -> I64 -> List Hit -> Nat -> List Hit
@@ -201,7 +190,7 @@ packed-from pool f fi b c end wt acc k =
       if not (cursor-ok c) then acc
         else
           let v = normal f.fkind raw in
-          let hit = if f.fclosed && not (declared pool f v) then Hit { hidx = -1, hval = VRaw (enum-raw f.fnum v) 0 (wrapping-add-i64 (tag-size f.fnum) (varint-size v)) }
+          let hit = if f.fclosed && not (declared pool f v) then Hit { hidx = -1, hval = VRaw (enum-raw f.fnum v) 0 (wrapping-add-i64 f.ftagn (varint-size v)) }
                     else Hit { hidx = fi, hval = VInt v } in
           packed-from pool f fi b c end wt (Cons hit acc) (k - 1)
 
@@ -209,9 +198,7 @@ packed-from pool f fi b c end wt acc k =
 enum-raw: I64 -> I64 -> Bytes
 enum-raw num v =
   let out = bytes/new (nat-of (wrapping-add-i64 (tag-size num) (varint-size v))) in
-  let c = cursor-new 0 in
-  let _ = write-tag out c num 0 in
-  let _ = write-varint out c v in
+  let _ = write-varint out (write-tag out 0 num 0) v in
   out
 
 -- Reading values ----------------------------------------------------------------
@@ -265,10 +252,10 @@ last-of hs fi got = case hs of
 --
 -- A message's hits are usually in field order already (every protobuf encoder
 -- writes them so, and decoding keeps the order they came in). Each pass checks
--- that once per message (`in-order`); when it holds, the fields are written in one
--- walk of the hits, each field reading only its own run and stopping where it
--- ends. Otherwise every field scans the whole list for its hits. `s` below says
--- which: a scan given `s` stops at the first hit of a later field.
+-- that once per message (`in-order`); when it holds, one walk goes down the fields
+-- and the hits together (`ordered-size`, `ordered-write`). Otherwise every field
+-- scans the whole list for its hits. `s` below says which: a scan given `s` stops
+-- at the first hit of a later field.
 
 -- | The bytes of `msg`, by its description in `pool`. A `VSpan` or `VRaw` its buffer does not
 -- hold is written as an empty one, and messages nested deeper than decoding takes as empty.
@@ -276,8 +263,7 @@ encode: Pool -> Msg -> Bytes
 encode pool msg =
   let n = msg-size pool msg (max-depth + 1) in
   let out = bytes/new (nat-of n) in
-  let c = cursor-new 0 in
-  let _ = msg-write pool msg out c (max-depth + 1) in
+  let _ = msg-write pool msg out 0 (max-depth + 1) in
   out
 
 -- | The bytes `msg` takes, `depth` counting it and the levels that may nest in it.
@@ -290,13 +276,14 @@ msg-size pool msg depth =
       Some m ->
         let w = msg.mhits in
         let s = in-order w (-1) in
-        wrapping-add-i64 (fields-size pool m s w w (depth - 1) m.mlist 0 0) (unknown-size w 0)
+        unknown-size s w (if s then ordered-size pool m w w (depth - 1) m.mlist 0 0
+          else fields-size pool m w (depth - 1) m.mlist 0 0)
 
--- | The unknown fields' bytes in `w`, added to `acc`.
-unknown-size: List Hit -> I64 -> I64
-unknown-size w acc = case w of
+-- | The unknown fields' bytes in `w`, added to `acc`. In field order, `s`, they come first.
+unknown-size: Bool -> List Hit -> I64 -> I64
+unknown-size s w acc = case w of
   Nil -> acc
-  Cons h rest -> unknown-size rest (case h.hval of
+  Cons h rest -> if s && 0 <= h.hidx then acc else unknown-size s rest (case h.hval of
     VRaw src from n -> wrapping-add-i64 acc (held src from n)
     VInt _ -> acc
     VSpan _ _ _ -> acc
@@ -307,16 +294,53 @@ unknown-size w acc = case w of
 written: Message -> Field -> List Hit -> I64 -> Bool
 written m f hs i = f.foneof < 0 || eq-i64 (oneof-last m hs f.foneof (-1)) i
 
--- | The size of the known fields `fs`, the first at position `i`, added to `acc`.
--- `hs` is every hit; `w` the hits still to read, from field `i`'s run on when `s`.
+-- | The size of the known fields `fs`, the first at position `i`, added to `acc`,
+-- from the hits `hs` in any order.
 #[decreases(depth, fs)]
-fields-size: Pool -> Message -> Bool -> List Hit -> List Hit -> Nat -> List Field -> I64 -> I64 -> I64
-fields-size pool m s hs w depth fs i acc = case fs of
+fields-size: Pool -> Message -> List Hit -> Nat -> List Field -> I64 -> I64 -> I64
+fields-size pool m hs depth fs i acc = case fs of
   Nil -> acc
   Cons f rest ->
-    let r = if s then drop-below w i else w in
-    let here = field-size pool m f s hs r depth i in
-    fields-size pool m s hs r depth rest (wrapping-add-i64 i 1) (wrapping-add-i64 acc here)
+    let here = field-size pool m f False hs hs depth i in
+    fields-size pool m hs depth rest (wrapping-add-i64 i 1) (wrapping-add-i64 acc here)
+
+-- | The same from hits in field order: `hs` is every hit, `w` those still to read. A
+-- field's only hit is measured as it is met, and so is each of a repeated field's; a
+-- packed run, a oneof's member and a field met twice go to `field-size`.
+#[decreases(depth, fs, w)]
+ordered-size: Pool -> Message -> List Hit -> List Hit -> Nat -> List Field -> I64 -> I64 -> I64
+ordered-size pool m hs w depth fs i acc = case fs of
+  Nil -> acc
+  Cons f more -> case w of
+    Nil -> acc
+    Cons h rest ->
+      if h.hidx < i then ordered-size pool m hs rest depth fs i acc
+        else if i < h.hidx then ordered-size pool m hs w depth more (wrapping-add-i64 i 1) acc
+        else if f.frep && not f.fpacked then
+          ordered-size pool m hs rest depth fs i (wrapping-add-i64 acc (hit-size pool f h.hval depth))
+        else
+          let here = if direct f rest i then sole-size pool f h.hval depth else field-size pool m f True hs w depth i in
+          ordered-size pool m hs rest depth more (wrapping-add-i64 i 1) (wrapping-add-i64 acc here)
+
+-- | Whether field `f` at `i` is written from the hit just before `rest` alone: it is
+-- singular, in no oneof, and that hit is its last.
+direct: Field -> List Hit -> I64 -> Bool
+direct f rest i = not f.frep && f.foneof < 0 && (case rest of
+  Nil -> True
+  Cons h _ -> i < h.hidx)
+
+-- | Singular field `f` with the one value `v`.
+#[decreases(depth)]
+sole-size: Pool -> Field -> Val -> Nat -> I64
+sole-size pool f v depth =
+  if f.fkind == 11 || f.fkind == 10 then
+      (case v of
+        VMsg x -> framed-size f (msg-size pool x depth)
+        VInt _ -> 0
+        VSpan _ _ _ -> 0
+        VRaw _ _ _ -> 0)
+    else if f.fpresence || not (is-default v) then value-size f v
+    else 0
 
 -- | Field `f`, at position `i`, as these hits write it.
 #[decreases(depth)]
@@ -361,8 +385,8 @@ merged s w i acc = case w of
 -- | A message body of `n` bytes with field `f`'s framing: tag and length, or two group tags.
 framed-size: Field -> I64 -> I64
 framed-size f n =
-  if f.fdelim then wrapping-add-i64 (wrapping-add-i64 (tag-size f.fnum) (tag-size f.fnum)) n
-    else wrapping-add-i64 (wrapping-add-i64 (tag-size f.fnum) (varint-size n)) n
+  if f.fdelim then wrapping-add-i64 (wrapping-add-i64 f.ftagn f.ftagn) n
+    else wrapping-add-i64 (wrapping-add-i64 f.ftagn (varint-size n)) n
 
 -- | The bytes a span may be written with: `n` when `src` holds that many from `from`, else none.
 -- Decoding makes no other span; a caller building a `VSpan` or a `VRaw` can.
@@ -374,8 +398,8 @@ value-size: Field -> Val -> I64
 value-size f v = case v of
   VSpan src from given ->
     let n = held src from given in
-    wrapping-add-i64 (wrapping-add-i64 (tag-size f.fnum) (varint-size n)) n
-  VInt _ -> wrapping-add-i64 (tag-size f.fnum) (bare-size f v)
+    wrapping-add-i64 (wrapping-add-i64 f.ftagn (varint-size n)) n
+  VInt _ -> wrapping-add-i64 f.ftagn (bare-size f v)
   VMsg _ -> 0
   VRaw _ _ _ -> 0
 
@@ -383,7 +407,7 @@ value-size f v = case v of
 bare-size: Field -> Val -> I64
 bare-size f v = case v of
   VInt x ->
-    let w = wire-of f in
+    let w = f.fwire in
     if w == 5 then 4
       else if w == 1 then 8
       else if f.fkind == 17 || f.fkind == 18 then varint-size (zigzag-encode x)
@@ -397,7 +421,7 @@ packed-size: Field -> Bool -> List Hit -> I64 -> I64
 packed-size f s w i =
   let n = packed-body f s w i 0 in
   if eq-i64 n 0 && not (has-hit s w i) then 0
-    else wrapping-add-i64 (wrapping-add-i64 (tag-size f.fnum) (varint-size n)) n
+    else wrapping-add-i64 (wrapping-add-i64 f.ftagn (varint-size n)) n
 
 packed-body: Field -> Bool -> List Hit -> I64 -> I64 -> I64
 packed-body f s w i acc = case w of
@@ -426,163 +450,167 @@ hit-size pool f v depth = case v of
   VSpan _ _ _ -> value-size f v
   VRaw _ _ _ -> 0
 
--- | Write `msg` at the cursor, as `msg-size` measured it.
+-- | Write `msg` at `p`, as `msg-size` measured it. Each writer below gives the position
+-- after what it wrote.
 #[decreases(depth)]
-msg-write: Pool -> Msg -> Bytes -> Bytes -> Nat -> Unit
-msg-write pool msg out c depth =
-  if depth == 0 then ()
+msg-write: Pool -> Msg -> Bytes -> I64 -> Nat -> I64
+msg-write pool msg out p depth =
+  if depth == 0 then p
     else case pool-message pool msg.mtype of
-      None -> ()
+      None -> p
       Some m ->
         let w = msg.mhits in
         let s = in-order w (-1) in
-        let _ = fields-write pool m s w w out c (depth - 1) m.mlist 0 in
-        unknown-write w out c
+        unknown-write s w out (if s then ordered-write pool m w w out p (depth - 1) m.mlist 0
+          else fields-write pool m w out p (depth - 1) m.mlist 0)
 
-unknown-write: List Hit -> Bytes -> Bytes -> Unit
-unknown-write w out c = case w of
-  Nil -> ()
-  Cons h rest ->
-    let _ = (case h.hval of
-      VRaw src from n -> write-range out c src from (held src from n)
-      VInt _ -> ()
-      VSpan _ _ _ -> ()
-      VMsg _ -> ()) in
-    unknown-write rest out c
+unknown-write: Bool -> List Hit -> Bytes -> I64 -> I64
+unknown-write s w out p = case w of
+  Nil -> p
+  Cons h rest -> if s && 0 <= h.hidx then p else unknown-write s rest out (case h.hval of
+    VRaw src from n -> write-range out p src from (held src from n)
+    VInt _ -> p
+    VSpan _ _ _ -> p
+    VMsg _ -> p)
 
 #[decreases(depth, fs)]
-fields-write: Pool -> Message -> Bool -> List Hit -> List Hit -> Bytes -> Bytes -> Nat -> List Field -> I64 -> Unit
-fields-write pool m s hs w out c depth fs i = case fs of
-  Nil -> ()
+fields-write: Pool -> Message -> List Hit -> Bytes -> I64 -> Nat -> List Field -> I64 -> I64
+fields-write pool m hs out p depth fs i = case fs of
+  Nil -> p
   Cons f rest ->
-    let r = if s then drop-below w i else w in
-    let _ = field-write pool m f s hs r out c depth i in
-    fields-write pool m s hs r out c depth rest (wrapping-add-i64 i 1)
+    let q = field-write pool m f False hs hs out p depth i in
+    fields-write pool m hs out q depth rest (wrapping-add-i64 i 1)
+
+-- | `ordered-size`'s walk, writing.
+#[decreases(depth, fs, w)]
+ordered-write: Pool -> Message -> List Hit -> List Hit -> Bytes -> I64 -> Nat -> List Field -> I64 -> I64
+ordered-write pool m hs w out p depth fs i = case fs of
+  Nil -> p
+  Cons f more -> case w of
+    Nil -> p
+    Cons h rest ->
+      if h.hidx < i then ordered-write pool m hs rest out p depth fs i
+        else if i < h.hidx then ordered-write pool m hs w out p depth more (wrapping-add-i64 i 1)
+        else if f.frep && not f.fpacked then
+          ordered-write pool m hs rest out (hit-write pool f h.hval out p depth) depth fs i
+        else
+          let q = if direct f rest i then sole-write pool f h.hval out p depth else field-write pool m f True hs w out p depth i in
+          ordered-write pool m hs rest out q depth more (wrapping-add-i64 i 1)
 
 #[decreases(depth)]
-field-write: Pool -> Message -> Field -> Bool -> List Hit -> List Hit -> Bytes -> Bytes -> Nat -> I64 -> Unit
-field-write pool m f s hs w out c depth i =
+sole-write: Pool -> Field -> Val -> Bytes -> I64 -> Nat -> I64
+sole-write pool f v out p depth =
+  if f.fkind == 11 || f.fkind == 10 then
+      (case v of
+        VMsg x -> framed-write pool f x out p depth
+        VInt _ -> p
+        VSpan _ _ _ -> p
+        VRaw _ _ _ -> p)
+    else if f.fpresence || not (is-default v) then value-write f v out p
+    else p
+
+#[decreases(depth)]
+field-write: Pool -> Message -> Field -> Bool -> List Hit -> List Hit -> Bytes -> I64 -> Nat -> I64 -> I64
+field-write pool m f s hs w out p depth i =
   if f.frep then
-      (if f.fpacked then packed-write f s w i out c else repeated-write pool f s w i out c depth)
-    else if not (written m f hs i) then ()
+      (if f.fpacked then packed-write f s w i out p else repeated-write pool f s w i out p depth)
+    else if not (written m f hs i) then p
     else if f.fkind == 11 || f.fkind == 10 then
       (case first-in s w i of
-        Nil -> ()
+        Nil -> p
         Cons h rest -> case h.hval of
           VMsg x -> if has-hit s rest i then
               (case merged s w i None of
-                None -> ()
-                Some sub -> framed-write pool f sub out c depth)
-            else framed-write pool f x out c depth
-          VInt _ -> ()
-          VSpan _ _ _ -> ()
-          VRaw _ _ _ -> ())
+                None -> p
+                Some sub -> framed-write pool f sub out p depth)
+            else framed-write pool f x out p depth
+          VInt _ -> p
+          VSpan _ _ _ -> p
+          VRaw _ _ _ -> p)
     else case last-in s w i Nil of
-      Nil -> ()
-      Cons h _ -> if f.fpresence || not (is-default h.hval) then value-write f h.hval out c else ()
+      Nil -> p
+      Cons h _ -> if f.fpresence || not (is-default h.hval) then value-write f h.hval out p else p
 
 -- | Message `sub` as a value of field `f`: tag and length, or between group tags.
 #[decreases(depth)]
-framed-write: Pool -> Field -> Msg -> Bytes -> Bytes -> Nat -> Unit
-framed-write pool f sub out c depth =
-  if f.fdelim then
-      let _ = write-tag out c f.fnum 3 in
-      let _ = msg-write pool sub out c depth in
-      write-tag out c f.fnum 4
+framed-write: Pool -> Field -> Msg -> Bytes -> I64 -> Nat -> I64
+framed-write pool f sub out p depth =
+  if f.fdelim then write-varint out (msg-write pool sub out (write-varint out p f.ftag) depth) (wrapping-add-i64 f.ftag 1)
     else
-      let _ = write-tag out c f.fnum 2 in
-      let at = cursor-at c in
-      let _ = cursor-set c (wrapping-add-i64 at 1) in
-      let _ = msg-write pool sub out c depth in
-      length-before out c at (wrapping-sub-i64 (wrapping-sub-i64 (cursor-at c) at) 1)
+      let at = write-varint out p f.ftag in
+      let body = wrapping-add-i64 at 1 in
+      let end = msg-write pool sub out body depth in
+      length-before out at (wrapping-sub-i64 end body)
 
 -- | Put the length `n` of the body just written at `at + 1` into the byte at `at`;
--- a length that needs `k` bytes moves the body up `k - 1` first. The cursor ends
+-- a length that needs `k` bytes moves the body up `k - 1` first. Gives the position
 -- after the body.
-length-before: Bytes -> Bytes -> I64 -> I64 -> Unit
-length-before out c at n =
-  let k = varint-size n in
-  if eq-i64 k 1 then store-u8 out at n
+length-before: Bytes -> I64 -> I64 -> I64
+length-before out at n =
+  if n < 128 then
+      let _ = store-u8 out at n in
+      wrapping-add-i64 (wrapping-add-i64 at 1) n
     else
       let body = bytes/new (nat-of n) in
       let _ = copy-bytes body 0 out (wrapping-add-i64 at 1) n in
-      let _ = cursor-set c at in
-      let _ = write-varint out c n in
-      write-range out c body 0 n
+      write-range out (write-varint out at n) body 0 n
 
-value-write: Field -> Val -> Bytes -> Bytes -> Unit
-value-write f v out c = case v of
+value-write: Field -> Val -> Bytes -> I64 -> I64
+value-write f v out p = case v of
   VSpan src from given ->
     let n = held src from given in
-    let _ = write-tag out c f.fnum 2 in
-    let _ = write-varint out c n in
-    write-range out c src from n
-  VInt _ ->
-    let _ = write-tag out c f.fnum (wire-of f) in
-    bare-write f v out c
-  VMsg _ -> ()
-  VRaw _ _ _ -> ()
+    write-range out (write-varint out (write-varint out p f.ftag) n) src from n
+  VInt _ -> bare-write f v out (write-varint out p f.ftag)
+  VMsg _ -> p
+  VRaw _ _ _ -> p
 
-bare-write: Field -> Val -> Bytes -> Bytes -> Unit
-bare-write f v out c = case v of
+bare-write: Field -> Val -> Bytes -> I64 -> I64
+bare-write f v out p = case v of
   VInt x ->
-    let w = wire-of f in
-    if w == 5 then write-fixed32 out c x
-      else if w == 1 then write-fixed64 out c x
-      else if f.fkind == 17 || f.fkind == 18 then write-varint out c (zigzag-encode x)
-      else write-varint out c x
-  VSpan _ _ _ -> ()
-  VMsg _ -> ()
-  VRaw _ _ _ -> ()
+    let w = f.fwire in
+    if w == 5 then write-fixed32 out p x
+      else if w == 1 then write-fixed64 out p x
+      else if f.fkind == 17 || f.fkind == 18 then write-varint out p (zigzag-encode x)
+      else write-varint out p x
+  VSpan _ _ _ -> p
+  VMsg _ -> p
+  VRaw _ _ _ -> p
 
-packed-write: Field -> Bool -> List Hit -> I64 -> Bytes -> Bytes -> Unit
-packed-write f s w i out c =
-  if not (has-hit s w i) then ()
-    else
-      let _ = write-tag out c f.fnum 2 in
-      let _ = write-varint out c (packed-body f s w i 0) in
-      packed-values f s w i out c
+packed-write: Field -> Bool -> List Hit -> I64 -> Bytes -> I64 -> I64
+packed-write f s w i out p =
+  if not (has-hit s w i) then p
+    else packed-values f s w i out (write-varint out (write-tag out p f.fnum 2) (packed-body f s w i 0))
 
-packed-values: Field -> Bool -> List Hit -> I64 -> Bytes -> Bytes -> Unit
-packed-values f s w i out c = case w of
-  Nil -> ()
+packed-values: Field -> Bool -> List Hit -> I64 -> Bytes -> I64 -> I64
+packed-values f s w i out p = case w of
+  Nil -> p
   Cons h rest ->
-    if eq-i64 h.hidx i then
-        let _ = bare-write f h.hval out c in
-        packed-values f s rest i out c
-      else if s && i < h.hidx then ()
-      else packed-values f s rest i out c
+    if eq-i64 h.hidx i then packed-values f s rest i out (bare-write f h.hval out p)
+      else if s && i < h.hidx then p
+      else packed-values f s rest i out p
 
 #[decreases(depth, w)]
-repeated-write: Pool -> Field -> Bool -> List Hit -> I64 -> Bytes -> Bytes -> Nat -> Unit
-repeated-write pool f s w i out c depth = case w of
-  Nil -> ()
+repeated-write: Pool -> Field -> Bool -> List Hit -> I64 -> Bytes -> I64 -> Nat -> I64
+repeated-write pool f s w i out p depth = case w of
+  Nil -> p
   Cons h rest ->
-    if eq-i64 h.hidx i then
-        let _ = hit-write pool f h.hval out c depth in
-        repeated-write pool f s rest i out c depth
-      else if s && i < h.hidx then ()
-      else repeated-write pool f s rest i out c depth
+    if eq-i64 h.hidx i then repeated-write pool f s rest i out (hit-write pool f h.hval out p depth) depth
+      else if s && i < h.hidx then p
+      else repeated-write pool f s rest i out p depth
 
 #[decreases(depth)]
-hit-write: Pool -> Field -> Val -> Bytes -> Bytes -> Nat -> Unit
-hit-write pool f v out c depth = case v of
-  VMsg x -> framed-write pool f x out c depth
-  VInt _ -> value-write f v out c
-  VSpan _ _ _ -> value-write f v out c
-  VRaw _ _ _ -> ()
+hit-write: Pool -> Field -> Val -> Bytes -> I64 -> Nat -> I64
+hit-write pool f v out p depth = case v of
+  VMsg x -> framed-write pool f x out p depth
+  VInt _ -> value-write f v out p
+  VSpan _ _ _ -> value-write f v out p
+  VRaw _ _ _ -> p
 
 -- | Whether the hits in `hs` come in field order, no position below `p`.
 in-order: List Hit -> I64 -> Bool
 in-order hs p = case hs of
   Nil -> True
   Cons h rest -> if h.hidx < p then False else in-order rest h.hidx
-
--- | `hs` from its first hit of field `i` or a later one, when `hs` is in field order.
-drop-below: List Hit -> I64 -> List Hit
-drop-below hs i = case hs of
-  Nil -> Nil
-  Cons h rest -> if h.hidx < i then drop-below rest i else hs
 
 -- | `w` from its first hit of field `i` on, or `Nil`; with `s`, stopping at a later
 -- field's. A singular message field with one occurrence, the usual case, is then

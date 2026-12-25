@@ -8,7 +8,7 @@
 import data/bytes as bytes
 import data/core
 import data/machine (bit-and-i64)
-import protobuf/wire (cursor-new, low32, low32-signed, read-varint, shr-logical, varint-add, varint-more, write-varint, zigzag-decode, zigzag-encode)
+import protobuf/wire (cursor-new, low32, low32-signed, read-varint, varint-add, varint-more, varint-next, write-varint, zigzag-decode, zigzag-encode)
 
 -- Varints ---------------------------------------------------------------------
 -- The encoder writes `varint-more v` and goes on with `rest1 v` until what is left is 0 to 127,
@@ -18,7 +18,7 @@ import protobuf/wire (cursor-new, low32, low32-signed, read-varint, shr-logical,
 
 -- | What is left of `v` after one byte; `restN`, after N.
 rest1: I64 -> I64
-rest1 v = shr-logical v 7
+rest1 v = varint-next v
 
 rest2: I64 -> I64
 rest2 v = rest1 (rest1 v)
@@ -141,6 +141,12 @@ uint32-back v lo hi = by bv_decide
 -- Fixed widths --------------------------------------------------------------------
 -- The encoder stores the low 32 bits, or all 64; the decoder loads 32 at a time.
 
+-- | `v` shifted right `k` bits, zero-filling (0 < k < 64).
+shr-logical: I64 -> I64 -> I64
+shr-logical v k =
+  let mask = wrapping-sub-i64 (wrapping-shl-i64 1 (wrapping-i64-to-u32 (wrapping-sub-i64 64 k))) 1 in
+  bit-and-i64 (wrapping-shr-i64 v (wrapping-i64-to-u32 k)) mask
+
 -- | The low 32 bits of `v`, as stored and loaded.
 word: I64 -> I64
 word v = u32-to-i64 (wrapping-i64-to-u32 v)
@@ -157,5 +163,5 @@ fixed64-back v = by bv_decide
 main: Unit -> Int
 main _ =
   let b = bytes/new 10 in
-  let _ = write-varint b (cursor-new 0) (-300) in
+  let _ = write-varint b 0 (-300) in
   if eq-i64 (read-varint b (cursor-new 0) 10) (-300) then 0 else 1

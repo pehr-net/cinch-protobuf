@@ -61,7 +61,7 @@ read-tag b c lim =
   if 8 <= t && t <= 4294967295 && bit-and-i64 t 7 < 6 && cursor-at c <= wrapping-add-i64 p 5 then t else cursor-fail c
 
 tag-num: I64 -> I64
-tag-num t = wrapping-shr-i64 t (wrapping-i64-to-u32 3)
+tag-num t = wrapping-shr-i64 t 3
 
 tag-wt: I64 -> I64
 tag-wt t = bit-and-i64 t 7

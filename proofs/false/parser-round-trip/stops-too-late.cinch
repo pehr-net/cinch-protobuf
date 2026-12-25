@@ -4,10 +4,8 @@
 import data/core
 import data/machine
 
-shr-logical: I64 -> I64 -> I64
-shr-logical v k =
-  let mask = wrapping-sub-i64 (wrapping-shl-i64 1 (wrapping-i64-to-u32 (wrapping-sub-i64 64 k))) 1 in
-  bit-and-i64 (wrapping-shr-i64 v (wrapping-i64-to-u32 k)) mask
+varint-next: I64 -> I64
+varint-next v = bit-and-i64 (wrapping-shr-i64 v 7) 144115188075855871
 
 varint-more: I64 -> I64
 varint-more v = bit-or-i64 (bit-and-i64 v 127) 128
@@ -15,7 +13,7 @@ varint-more v = bit-or-i64 (bit-and-i64 v 127) 128
 varint-add: I64 -> I64 -> I64 -> I64
 varint-add acc x shift = bit-or-i64 acc (wrapping-shl-i64 (bit-and-i64 x 127) (wrapping-i64-to-u32 shift))
 
-proof varint2-back: (v: I64) -> (lo: le-i64 0 (shr-logical v 7) == True) -> (hi: lt-i64 (shr-logical v 7) 256 == True) -> varint-add (bit-and-i64 (varint-more v) 127) (shr-logical v 7) 7 == v
+proof varint2-back: (v: I64) -> (lo: le-i64 0 (varint-next v) == True) -> (hi: lt-i64 (varint-next v) 256 == True) -> varint-add (bit-and-i64 (varint-more v) 127) (varint-next v) 7 == v
 varint2-back v lo hi = by bv_decide
 
 main: Unit -> Int

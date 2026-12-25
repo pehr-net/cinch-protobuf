@@ -1,6 +1,6 @@
 {
- "date": "2026-12-24T17:54:11-0600",
- "port_commit": "c01f98148-dirty",
+ "date": "2026-12-24T20:33:36-0600",
+ "port_commit": "1ade47733-dirty",
  "machine": "cinchb",
  "opt": 2,
  "compiler": {
@@ -36,14 +36,14 @@
     "proofs/false/effects-ambient/clock-read/wire.cinch": "598ea4e5ddf6fc08261b3603156f4524cc1e7802",
     "proofs/false/effects-ambient/file-read.cinch": "514a8f2b733e261b3c6364ee7382494873874a96",
     "proofs/false/effects-ambient/file-read/wire.cinch": "d8659812d21296f610f7ff23ebe95080e990c932",
-    "protobuf/message.cinch": "2e55d337b581dcf73f8877b2b8195fc232a34701",
-    "protobuf/schema.cinch": "3e3edb1b8cd6796cea8c2ec9210f590269d6db52",
-    "protobuf/view.cinch": "e16b425e4379a67ba1e18ae2da0ef53e1a6065fc",
-    "protobuf/wire.cinch": "94a63e888144bef97639c36357ca96da6e96866d",
+    "protobuf/message.cinch": "fc458cf9a7670235fad5a50d941085331e1730df",
+    "protobuf/schema.cinch": "4d4a0622c4fe9e66011b37748e22b78b029da891",
+    "protobuf/view.cinch": "1fe920d25278b888e8b5f6fb4b8e0312ac41478c",
+    "protobuf/wire.cinch": "e768cfc7c550d263dca8a08ded283581d94b530c",
     "tests/check.cinch": "804827453e5b13624b9972dc965ba08df854d7b8",
-    "tests/message.cinch": "309c326f92d61d63e95c3c87f891eb64791b53fe",
+    "tests/message.cinch": "571927d926d5644e7cbc60f2cf508ad63bc86637",
     "tests/schema.cinch": "528c1822e4360bd1c83215ac9c4210949cfb8272",
-    "tests/wire.cinch": "57b6569766fe90f55c4d8f218bf76bbaff3394d1"
+    "tests/wire.cinch": "591142e6efc8c883b7fbdd96f203135980163c71"
    },
    "false": {
     "proofs/false/effects-ambient/clock-read.cinch": "refused",
@@ -69,14 +69,14 @@
     "proofs/false/effects-ambient/clock-read/wire.cinch": "598ea4e5ddf6fc08261b3603156f4524cc1e7802",
     "proofs/false/effects-ambient/file-read.cinch": "514a8f2b733e261b3c6364ee7382494873874a96",
     "proofs/false/effects-ambient/file-read/wire.cinch": "d8659812d21296f610f7ff23ebe95080e990c932",
-    "protobuf/message.cinch": "2e55d337b581dcf73f8877b2b8195fc232a34701",
-    "protobuf/schema.cinch": "3e3edb1b8cd6796cea8c2ec9210f590269d6db52",
-    "protobuf/view.cinch": "e16b425e4379a67ba1e18ae2da0ef53e1a6065fc",
-    "protobuf/wire.cinch": "94a63e888144bef97639c36357ca96da6e96866d",
+    "protobuf/message.cinch": "fc458cf9a7670235fad5a50d941085331e1730df",
+    "protobuf/schema.cinch": "4d4a0622c4fe9e66011b37748e22b78b029da891",
+    "protobuf/view.cinch": "1fe920d25278b888e8b5f6fb4b8e0312ac41478c",
+    "protobuf/wire.cinch": "e768cfc7c550d263dca8a08ded283581d94b530c",
     "tests/check.cinch": "804827453e5b13624b9972dc965ba08df854d7b8",
-    "tests/message.cinch": "309c326f92d61d63e95c3c87f891eb64791b53fe",
+    "tests/message.cinch": "571927d926d5644e7cbc60f2cf508ad63bc86637",
     "tests/schema.cinch": "528c1822e4360bd1c83215ac9c4210949cfb8272",
-    "tests/wire.cinch": "57b6569766fe90f55c4d8f218bf76bbaff3394d1"
+    "tests/wire.cinch": "591142e6efc8c883b7fbdd96f203135980163c71"
    },
    "false": {
     "proofs/false/effects-ambient/clock-read.cinch": "refused",
@@ -102,14 +102,14 @@
     "proofs/false/effects-foreign/libc-import/wire.cinch": "aac5ab8419cb4dedbaac9f27dd6e0c93586bb743",
     "proofs/false/effects-foreign/libc-uses.cinch": "b3efa89cb75e9228f1b8e365c810d65b65c26723",
     "proofs/false/effects-foreign/libc-uses/wire.cinch": "ea21300db777f196080b92395f63b0f848054b62",
-    "protobuf/message.cinch": "2e55d337b581dcf73f8877b2b8195fc232a34701",
-    "protobuf/schema.cinch": "3e3edb1b8cd6796cea8c2ec9210f590269d6db52",
-    "protobuf/view.cinch": "e16b425e4379a67ba1e18ae2da0ef53e1a6065fc",
-    "protobuf/wire.cinch": "94a63e888144bef97639c36357ca96da6e96866d",
+    "protobuf/message.cinch": "fc458cf9a7670235fad5a50d941085331e1730df",
+    "protobuf/schema.cinch": "4d4a0622c4fe9e66011b37748e22b78b029da891",
+    "protobuf/view.cinch": "1fe920d25278b888e8b5f6fb4b8e0312ac41478c",
+    "protobuf/wire.cinch": "e768cfc7c550d263dca8a08ded283581d94b530c",
     "tests/check.cinch": "804827453e5b13624b9972dc965ba08df854d7b8",
-    "tests/message.cinch": "309c326f92d61d63e95c3c87f891eb64791b53fe",
+    "tests/message.cinch": "571927d926d5644e7cbc60f2cf508ad63bc86637",
     "tests/schema.cinch": "528c1822e4360bd1c83215ac9c4210949cfb8272",
-    "tests/wire.cinch": "57b6569766fe90f55c4d8f218bf76bbaff3394d1"
+    "tests/wire.cinch": "591142e6efc8c883b7fbdd96f203135980163c71"
    },
    "false": {
     "proofs/false/effects-foreign/libc-import.cinch": "refused",
@@ -128,10 +128,10 @@
     "proofs/false/parser-bounds/word-read.cinch": "26ae259c8a7607903ac9eb7b618a3d28c552eedf",
     "proofs/false/parser-bounds/word-write.cinch": "f6b902c745b2caec85d9c15b31c4daa49e3fc2ad",
     "proofs/parser-check.cinch": "886ea9359ea571cc195f53f0ee97b2a5f046ffc5",
-    "protobuf/message.cinch": "2e55d337b581dcf73f8877b2b8195fc232a34701",
-    "protobuf/schema.cinch": "3e3edb1b8cd6796cea8c2ec9210f590269d6db52",
-    "protobuf/view.cinch": "e16b425e4379a67ba1e18ae2da0ef53e1a6065fc",
-    "protobuf/wire.cinch": "94a63e888144bef97639c36357ca96da6e96866d"
+    "protobuf/message.cinch": "fc458cf9a7670235fad5a50d941085331e1730df",
+    "protobuf/schema.cinch": "4d4a0622c4fe9e66011b37748e22b78b029da891",
+    "protobuf/view.cinch": "1fe920d25278b888e8b5f6fb4b8e0312ac41478c",
+    "protobuf/wire.cinch": "e768cfc7c550d263dca8a08ded283581d94b530c"
    },
    "false": {
     "proofs/false/parser-bounds/byte-read.cinch": "refused",
@@ -152,10 +152,10 @@
     "proofs/false/parser-no-fault/length-to-nat.cinch": "26dad56fda2cd6e11f8ec1996e5852b98fbdf508",
     "proofs/false/parser-no-fault/pool-index.cinch": "2187cfba9f24d09e25b94e94af11aef4ec935b3a",
     "proofs/parser-check.cinch": "886ea9359ea571cc195f53f0ee97b2a5f046ffc5",
-    "protobuf/message.cinch": "2e55d337b581dcf73f8877b2b8195fc232a34701",
-    "protobuf/schema.cinch": "3e3edb1b8cd6796cea8c2ec9210f590269d6db52",
-    "protobuf/view.cinch": "e16b425e4379a67ba1e18ae2da0ef53e1a6065fc",
-    "protobuf/wire.cinch": "94a63e888144bef97639c36357ca96da6e96866d"
+    "protobuf/message.cinch": "fc458cf9a7670235fad5a50d941085331e1730df",
+    "protobuf/schema.cinch": "4d4a0622c4fe9e66011b37748e22b78b029da891",
+    "protobuf/view.cinch": "1fe920d25278b888e8b5f6fb4b8e0312ac41478c",
+    "protobuf/wire.cinch": "e768cfc7c550d263dca8a08ded283581d94b530c"
    },
    "false": {
     "proofs/false/parser-no-fault/copy-length.cinch": "refused",
@@ -175,10 +175,10 @@
     "proofs/false/parser-terminates/nested-message.cinch": "b75a67be9b1b3f621f3dfd8b09299f71440ab1de",
     "proofs/false/parser-terminates/varint-length.cinch": "77452489b514d5ef1ec6393aa8c6d1c03d2cb9d1",
     "proofs/parser-check.cinch": "886ea9359ea571cc195f53f0ee97b2a5f046ffc5",
-    "protobuf/message.cinch": "2e55d337b581dcf73f8877b2b8195fc232a34701",
-    "protobuf/schema.cinch": "3e3edb1b8cd6796cea8c2ec9210f590269d6db52",
-    "protobuf/view.cinch": "e16b425e4379a67ba1e18ae2da0ef53e1a6065fc",
-    "protobuf/wire.cinch": "94a63e888144bef97639c36357ca96da6e96866d"
+    "protobuf/message.cinch": "fc458cf9a7670235fad5a50d941085331e1730df",
+    "protobuf/schema.cinch": "4d4a0622c4fe9e66011b37748e22b78b029da891",
+    "protobuf/view.cinch": "1fe920d25278b888e8b5f6fb4b8e0312ac41478c",
+    "protobuf/wire.cinch": "e768cfc7c550d263dca8a08ded283581d94b530c"
    },
    "false": {
     "proofs/false/parser-terminates/empty-field.cinch": "refused",
@@ -194,14 +194,14 @@
    "built": true,
    "obligations": null,
    "files": {
-    "proofs/false/parser-round-trip/continuation-bit-kept.cinch": "2c543463e9004a282c6ea6034653e2d3eef57a03",
-    "proofs/false/parser-round-trip/eight-bit-step.cinch": "98ea14fa7a95db9defecd170ffc46e304dd14cad",
+    "proofs/false/parser-round-trip/continuation-bit-kept.cinch": "905e3ae1b1c862d9811c0ff85bb213ab4f4702b1",
+    "proofs/false/parser-round-trip/eight-bit-step.cinch": "6aef91648b86f13bfe43fccb2b1677a74ed8ee1c",
     "proofs/false/parser-round-trip/fixed64-high-half.cinch": "5a3874e1a4f1660de26f1cade3a42b7321892b60",
     "proofs/false/parser-round-trip/signed-shift.cinch": "4ad81a3163ceffde42e559d7e8732949c1fa5eab",
-    "proofs/false/parser-round-trip/stops-too-late.cinch": "a2d29b11ec43a04a9f6e707e1b05fab0f24436e7",
+    "proofs/false/parser-round-trip/stops-too-late.cinch": "4cc1ecd0a8080bccb977e72a97bfd74f394587b4",
     "proofs/false/parser-round-trip/zigzag-signed-shift.cinch": "a75519b32ef9ae471ef7d936aba6532bff66b1c0",
-    "proofs/round-trip-check.cinch": "474bd12afb9e826ab40cfd8e7b7ec7d0f51dfa67",
-    "protobuf/wire.cinch": "94a63e888144bef97639c36357ca96da6e96866d"
+    "proofs/round-trip-check.cinch": "e62e83700df2fa999e025cec8ada96ff10b8b498",
+    "protobuf/wire.cinch": "e768cfc7c550d263dca8a08ded283581d94b530c"
    },
    "false": {
     "proofs/false/parser-round-trip/continuation-bit-kept.cinch": "refused",
@@ -222,10 +222,10 @@
     "proofs/false/parser-bounded-resources/depth-from-input.cinch": "a9c796e795a91d8bc2d516a91ea2a0ee54474c9c",
     "proofs/false/parser-bounded-resources/one-level-more.cinch": "34a2c60844c0a7e1539af2c785c6432055e26a3d",
     "proofs/parser-check.cinch": "886ea9359ea571cc195f53f0ee97b2a5f046ffc5",
-    "protobuf/message.cinch": "2e55d337b581dcf73f8877b2b8195fc232a34701",
-    "protobuf/schema.cinch": "3e3edb1b8cd6796cea8c2ec9210f590269d6db52",
-    "protobuf/view.cinch": "e16b425e4379a67ba1e18ae2da0ef53e1a6065fc",
-    "protobuf/wire.cinch": "94a63e888144bef97639c36357ca96da6e96866d"
+    "protobuf/message.cinch": "fc458cf9a7670235fad5a50d941085331e1730df",
+    "protobuf/schema.cinch": "4d4a0622c4fe9e66011b37748e22b78b029da891",
+    "protobuf/view.cinch": "1fe920d25278b888e8b5f6fb4b8e0312ac41478c",
+    "protobuf/wire.cinch": "e768cfc7c550d263dca8a08ded283581d94b530c"
    },
    "false": {
     "proofs/false/parser-bounded-resources/depth-from-input.cinch": "refused",

@@ -10,8 +10,8 @@
 -- little-endian `I64`, updated in place, so a varint read allocates nothing and
 -- returns only its value. A read that finds the input malformed (it ends early,
 -- a varint runs past ten bytes) sets the cursor to -1, and every later read
--- through that cursor gives 0 and leaves it there. A write goes through a
--- cursor the same way, into a buffer sized for it in advance.
+-- through that cursor gives 0 and leaves it there. A write takes the position to
+-- write at, in a buffer sized for it in advance, and gives the position after it.
 --
 -- Positions are `I64` byte indexes; every load is bounded by a branch, and a
 -- load outside the buffer gives 0. So a limit handed to `read-varint`, `skip-bytes` or
@@ -29,7 +29,7 @@ import data/nat as nat
 export nat-of, load-u8, load-le32, load-le64, store-u8, store-le32, store-le64, copy-bytes
 export cursor-new, cursor-at, cursor-set, cursor-ok, cursor-fail
 export read-varint, read-fixed32, read-fixed64, skip-bytes
-export varint-more, varint-add, shr-logical, varint-size, write-varint, write-fixed32, write-fixed64, write-range, write-tag, tag-size
+export varint-more, varint-next, varint-add, varint-size, write-varint, write-fixed32, write-fixed64, write-range, write-tag, tag-of, tag-size
 export zigzag-decode, zigzag-encode, low32-signed, low32
 export utf8-ok
 
@@ -58,7 +58,7 @@ load-le32 b i =
 
 -- | The 8 bytes at `i`, little-endian, as an `I64` with the same bits (0 outside `b`).
 load-le64: Bytes -> I64 -> I64
-load-le64 b i = bit-or-i64 (load-le32 b i) (wrapping-shl-i64 (load-le32 b (wrapping-add-i64 i 4)) (wrapping-i64-to-u32 32))
+load-le64 b i = bit-or-i64 (load-le32 b i) (wrapping-shl-i64 (load-le32 b (wrapping-add-i64 i 4)) 32)
 
 store-u8: Bytes -> I64 -> I64 -> Unit
 store-u8 b i v = if 0 <= i && i < bytes/len-i64 b then bytes/set-u8-at b i (wrapping-i64-to-u8 v) else ()
@@ -171,21 +171,15 @@ skip-bytes c n lim =
 
 -- | A zigzag-encoded value decoded: 0, -1, 1, -2, ... from 0, 1, 2, 3, ...
 zigzag-decode: I64 -> I64
-zigzag-decode v = bit-xor-i64 (shr-logical v 1) (wrapping-sub-i64 0 (bit-and-i64 v 1))
+zigzag-decode v = bit-xor-i64 (bit-and-i64 (wrapping-shr-i64 v 1) 9223372036854775807) (wrapping-sub-i64 0 (bit-and-i64 v 1))
 
 -- | `v` zigzag-encoded, 64 bits wide (a 32-bit value sign-extended first encodes the same).
 zigzag-encode: I64 -> I64
-zigzag-encode v = bit-xor-i64 (wrapping-shl-i64 v (wrapping-i64-to-u32 1)) (wrapping-shr-i64 v (wrapping-i64-to-u32 63))
-
--- | `v` shifted right `k` bits, zero-filling (0 < k < 64).
-shr-logical: I64 -> I64 -> I64
-shr-logical v k =
-  let mask = wrapping-sub-i64 (wrapping-shl-i64 1 (wrapping-i64-to-u32 (wrapping-sub-i64 64 k))) 1 in
-  bit-and-i64 (wrapping-shr-i64 v (wrapping-i64-to-u32 k)) mask
+zigzag-encode v = bit-xor-i64 (wrapping-shl-i64 v 1) (wrapping-shr-i64 v 63)
 
 -- | The low 32 bits of `v`, sign-extended: an `int32`, `sint32` or `enum` value.
 low32-signed: I64 -> I64
-low32-signed v = wrapping-shr-i64 (wrapping-shl-i64 v (wrapping-i64-to-u32 32)) (wrapping-i64-to-u32 32)
+low32-signed v = wrapping-shr-i64 (wrapping-shl-i64 v 32) 32
 
 -- | The low 32 bits of `v`, unsigned: a `uint32` or `fixed32` value.
 low32: I64 -> I64
@@ -207,50 +201,53 @@ varint-size v =
     else if v < 72057594037927936 then 8
     else 9
 
--- | Write `v` as a varint at the cursor and move it on.
-write-varint: Bytes -> Bytes -> I64 -> Unit
-write-varint b c v = varint-out b c (cursor-at c) v 10
+-- | Write `v` as a varint at `p`; gives the position after it.
+write-varint: Bytes -> I64 -> I64 -> I64
+write-varint b p v =
+  if 0 <= v && v < 128 then
+      let _ = store-u8 b p v in
+      wrapping-add-i64 p 1
+    else varint-out b p v 10
 
 #[decreases(k)]
-varint-out: Bytes -> Bytes -> I64 -> I64 -> Nat -> Unit
-varint-out b c p v k =
-  if k == 0 then cursor-set c p
+varint-out: Bytes -> I64 -> I64 -> Nat -> I64
+varint-out b p v k =
+  if k == 0 then p
     else if 0 <= v && v < 128 then
       let _ = store-u8 b p v in
-      cursor-set c (wrapping-add-i64 p 1)
+      wrapping-add-i64 p 1
     else
       let _ = store-u8 b p (varint-more v) in
-      varint-out b c (wrapping-add-i64 p 1) (shr-logical v 7) (k - 1)
+      varint-out b (wrapping-add-i64 p 1) (varint-next v) (k - 1)
 
 -- | The varint byte for the low seven bits of `v` when more bytes follow it.
 varint-more: I64 -> I64
 varint-more v = bit-or-i64 (bit-and-i64 v 127) 128
 
-write-fixed32: Bytes -> Bytes -> I64 -> Unit
-write-fixed32 b c v =
-  let p = cursor-at c in
-  let _ = store-le32 b p v in
-  cursor-set c (wrapping-add-i64 p 4)
+-- | What is left of `v` to write after that byte: its other 57 bits.
+varint-next: I64 -> I64
+varint-next v = bit-and-i64 (wrapping-shr-i64 v 7) 144115188075855871
 
-write-fixed64: Bytes -> Bytes -> I64 -> Unit
-write-fixed64 b c v =
-  let p = cursor-at c in
-  let _ = store-le64 b p v in
-  cursor-set c (wrapping-add-i64 p 8)
+write-fixed32: Bytes -> I64 -> I64 -> I64
+write-fixed32 b p v = let _ = store-le32 b p v in wrapping-add-i64 p 4
 
--- | Write `n` bytes of `src` from `from` at the cursor and move it on.
-write-range: Bytes -> Bytes -> Bytes -> I64 -> I64 -> Unit
-write-range b c src from n =
-  let p = cursor-at c in
-  let _ = copy-bytes b p src from n in
-  cursor-set c (wrapping-add-i64 p n)
+write-fixed64: Bytes -> I64 -> I64 -> I64
+write-fixed64 b p v = let _ = store-le64 b p v in wrapping-add-i64 p 8
 
--- | Write the tag of field `num` with wire type `wt`.
-write-tag: Bytes -> Bytes -> I64 -> I64 -> Unit
-write-tag b c num wt = write-varint b c (bit-or-i64 (wrapping-shl-i64 num (wrapping-i64-to-u32 3)) wt)
+-- | Write `n` bytes of `src` from `from` at `p`.
+write-range: Bytes -> I64 -> Bytes -> I64 -> I64 -> I64
+write-range b p src from n = let _ = copy-bytes b p src from n in wrapping-add-i64 p n
+
+-- | Write the tag of field `num` with wire type `wt` at `p`.
+write-tag: Bytes -> I64 -> I64 -> I64 -> I64
+write-tag b p num wt = write-varint b p (tag-of num wt)
+
+-- | The tag of field `num` with wire type `wt`.
+tag-of: I64 -> I64 -> I64
+tag-of num wt = bit-or-i64 (wrapping-shl-i64 num 3) wt
 
 tag-size: I64 -> I64
-tag-size num = varint-size (wrapping-shl-i64 num (wrapping-i64-to-u32 3))
+tag-size num = varint-size (wrapping-shl-i64 num 3)
 
 -- UTF-8 -----------------------------------------------------------------------
 

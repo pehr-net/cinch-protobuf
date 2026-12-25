@@ -36,6 +36,9 @@
    "foreign-code": {"not_relied_on": "effects/foreign-listed holds with an empty list"},
    "memory": {"assumed": "memory suffices: running out is outside every claim", "relied_on_by": "every claim", "tested": "nothing", "note": "no call takes a limit: what a decode keeps grows with its input"},
    "stack": {"assumed": "the stack holds 101 nested calls of the decoder and the encoder: running out is outside the claim", "relied_on_by": ["parser/no-fault"], "tested": "tests/message.cinch decodes and encodes messages and groups nested 100 deep; nothing measures the stack a level takes"},
+   "source-meaning": {"relied_on_by": "every claim"},
+   "termination-checker": {"relied_on_by": ["parser/bounds", "parser/no-fault", "parser/terminates", "parser/bounded-resources"]},
+   "new-buffer-is-zero": {"not_relied_on": "no claim is about a byte the program has not written: bounds, no-fault and terminates hold whatever a new buffer reads as, and round-trip is about the bytes the encoder stores. The schema's table from field number to position does read a number it was not given as 0, meaning no such field, which the tests cover and no claim does"},
    "varint-loops": {"assumed": "wire's varint loops take the proved steps in order, a byte stored is the byte loaded, and the fixed-width loads and stores compute the expressions the lemmas restate", "relied_on_by": ["parser/round-trip"], "tested": "tests/wire.cinch, both edges of every varint length, and the conformance suite"},
    "platform": {"assumed": "64-bit Linux", "relied_on_by": "every claim", "tested": "the test suite and conformance, on the test machines only"}
   },
