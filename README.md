@@ -189,7 +189,8 @@ freeing values as their counts reach zero, a fifth in reference count changes, 8
 reads. A decoded message is a list of values, one cons cell and one boxed value per field
 occurrence; prost decodes into a struct whose fields are already laid out. Narrowing that gap
 means a decoded form that allocates per message rather than per value, not a compiler
-flag; that work waits to be ranked against the other ports'.
+flag; that work waits to be ranked against the other ports'. Friction 55 and 56 are the two things in
+Cinch that stand in its way.
 
 ## Working here
 
@@ -217,30 +218,26 @@ flag; that work waits to be ranked against the other ports'.
 - **Descriptions come from protoc, at run time.** `conformance/descriptors.py` runs protoc
   over the suite's protos and `bench/*.proto` into `gen/*.pb`; the programs read those
   files. A new message needs a `.proto`, never Cinch source written for it.
+- **protobuf v37 has no submodules**: abseil and jsoncpp are fetched beside it, and CMake is given them
+  as `FETCHCONTENT_SOURCE_DIR_*` with fetching disconnected.
 - **Every pin carries its licence** (`upstream.json`, `steps/env.sh`, `competitors/Cargo.toml`).
 - **Upstream changes are tracked in `upstream-ledger.json`**: `watch.py .` (cinch-ports) appends each
   new commit to what we follow, and `watch.py . --check` finds a credit or a decision missing.
 
 ## Friction met
 
-For the friction log (cinch-patch-series, friction.md), which this repository does not edit; each is also in the
-hand-over note to the session that started this work.
+Numbers are the friction log's (cinch-patch-series, friction.md), which holds each with its evidence.
 
-1. `own` is a reserved word, so it cannot name a binding, and the error does not say so.
-2. A name with a digit after a hyphen (`t-300`) is not a name.
-3. A `case` whose alternatives sit at or left of a `let`'s binding column fails, with "layout
-   block must indent farther than its enclosing block", or, when the `case` is an `if`'s
-   `else` branch, "`in` has no matching implicit `let` block"; extracting a helper is the way out.
-4. A discarded `Result` (`_ <- file/write ...`) is refused until the discard is explicit
-   (`ignore`) or the result bound to a name; the message says so.
-5. `string/from-bytes-range` is not in scope on Stage 3 although `data/string` exports it: the
-   pinned library sources Stage 3 resolves against hold a `data/string` without it. A copy
-   then `string/from-bytes` works.
-6. `length` returns `Int`; `list/length-nat` gives `Nat`.
-7. `sort-by` takes a function returning `Ordering`, as documented.
-8. `perf` is refused on the VM (`perf_event_paranoid` 4); callgrind works.
-9. protobuf v37 has no submodules; abseil and jsoncpp are fetched beside it and handed to
-   CMake as `FETCHCONTENT_SOURCE_DIR_*` with fetching disconnected.
+- 13: `own` is a reserved word, so it cannot name a binding, and the error does not say so.
+- 37: a name with a digit after a hyphen (`t-300`) is refused.
+- 38: a `case` inside a `let` gets one of two layout messages, and neither names the binding.
+  Extracting a helper is the way out.
+- 39: Stage 3 resolves the standard library from a pinned, older copy, whose `data/string` has no
+  `string/from-bytes-range`. A copy and then `string/from-bytes` works.
+- 47 and 48: `compare.cinch` holds prost's and upb's messages through cinch-bindings' routes, where a
+  continuation the program writes cannot take a `Held`, and a `let` of one can fail to compile.
+- 55 and 56: the decoder has no growable array it can build cheaply, and returning two values
+  allocates, so it keeps its position in a heap cell ("Where the time goes", above).
 
 ## Layout
 
