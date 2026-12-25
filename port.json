@@ -2,8 +2,10 @@
  "port": "cinch-protobuf",
  "ship": ["port.json", "steps", "upstream.json", "main.cinch", "testee.cinch", "compare.cinch", "counts.cinch", "profile.cinch",
           "protobuf", "tests", "proofs", "conformance", "bench",
-          "competitors/Cargo.toml", "competitors/src", "routes/crates/Cargo.toml", "routes/crates/Cargo.lock"],
+          "competitors/Cargo.toml", "competitors/src", "routes/crates/Cargo.toml", "routes/crates/Cargo.lock",
+          "cinch-protobuf.cinch", "package.toml", "docs/package-readme.md", "LICENSE", "NOTICE"],
  "sources": {"cinch-bindings": {"ship": ["project"]}},
+ "exports": {"module": "cinch-protobuf.cinch", "cases": "conformance/routes"},
  "steps": {
   "fetch": {"help": "protobuf's source at its pin, the sources its build reads, the wheels and routes/crates' crates, running none of them",
             "sandbox": "fetch", "script": "steps/fetch.sh"},

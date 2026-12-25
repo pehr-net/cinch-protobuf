@@ -198,6 +198,8 @@ flag; that work waits to be ranked against the other ports'.
   over the suite's protos and `bench/*.proto` into `gen/*.pb`; the programs read those
   files. A new message needs a `.proto`, never Cinch source written for it.
 - **Every pin carries its licence** (`upstream.json`, `steps/env.sh`, `competitors/Cargo.toml`).
+- **Upstream changes are tracked in `upstream-ledger.json`**: `watch.py .` (cinch-ports) appends each
+  new commit to what we follow, and `watch.py . --check` finds a credit or a decision missing.
 
 ## Friction met
 
@@ -232,6 +234,8 @@ hand-over note to the session that started this work.
 | `main.cinch`, `tests/` | The test suite |
 | `compare.cinch`, `bench/`, `competitors/`, `profile.cinch` | The speed table and its profile |
 | `conformance/` | Descriptor sets and the runner's summary |
+| `upstream.json`, `upstream-ledger.json` | The pins, and what upstream has that this library has not taken |
+| `cinch-protobuf.cinch`, `package.toml`, `docs/package-readme.md` | What Rust and Python call, and the package's description; its cases are `conformance/routes/`, written by `conformance/route-cases.py` |
 | `port.json`, `steps/` | What ships to the machine set aside for Cinch, and the steps run there |
 
 ## Licence
