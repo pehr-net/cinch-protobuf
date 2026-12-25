@@ -106,7 +106,7 @@ def main():
             "thread's CPU time as cpu_time, the process's as process_cpu_time",
             port_commit=args.port_commit, host=args.host,
             upstreams=record.upstreams(HERE.parent / "upstream.json"),
-            notes="decode: 20,000 reads of bench.Order (about 3 KB: 64 items, 128 packed codes, a "
+            notes="decode: 5,000 reads of bench.Order (about 3 KB: 64 items, 128 packed codes, a "
                   "nested address), each summing the same fields. encode: the order decoded once, "
                   "then encoded 20,000 times; the answer sums the lengths and the last encoding's "
                   "bytes. All three libraries write identical bytes.")
