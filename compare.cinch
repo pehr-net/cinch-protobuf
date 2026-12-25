@@ -57,7 +57,7 @@ rounds-default: I64
 rounds-default = 21
 
 read-passes: I64
-read-passes = 20000
+read-passes = 5000
 
 write-count: I64
 write-count = 20000
