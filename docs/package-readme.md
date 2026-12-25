@@ -41,7 +41,9 @@ gives an empty one.
   messages and groups nested.
 - `reencode` decodes the message and writes it again: fields in number order, repeated numbers
   packed or not as the description says, repeated occurrences of a singular field merged into
-  one, and fields the description does not know kept, last.
+  one, and fields the description does not know kept, last. The bytes are not always the ones
+  Google's libraries write: they write a map entry's key and value even when they are the
+  defaults, and this leaves a default out. Both mean the same.
 
 ## Codes
 
