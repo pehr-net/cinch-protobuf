@@ -213,8 +213,8 @@ Cinch that stand in its way.
   run.py counts             # instructions per call beside prost and upb
   ```
 
-- **The compiler of record is Stage 3 at upstream plus the Cinch Patch Series**, the
-  `$CINCH_STAGE3` and `$CINCH_PROJECT` the runner gives.
+- **The compiler of record is Stage 3 at upstream's `dd48b4847`, unchanged**, the `$CINCH_STAGE3` and
+  `$CINCH_PROJECT` the runner gives: the tests, conformance, proofs and packages all ran on it.
 - **Descriptions come from protoc, at run time.** `conformance/descriptors.py` runs protoc
   over the suite's protos and `bench/*.proto` into `gen/*.pb`; the programs read those
   files. A new message needs a `.proto`, never Cinch source written for it.
