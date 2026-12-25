@@ -71,8 +71,8 @@ one back, and to no other. By the formats each case's name states:
 | Text format | Binary | Text format | 16 | 0 | 16 |
 | Text format | Text format | Binary, text format or an error | 893 | 0 | 893 |
 
-So every binary case passes, proto2, proto3 and editions alike: no syntax and no feature is left
-out. The text format suite shows nothing about this library. Its counts and the binary suite's are
+So every binary case the runner sends passes, in proto2, proto3 and editions alike, up to edition
+2023 and the unstable one. The text format suite shows nothing about this library. Its counts and the binary suite's are
 from 2026-12-24, Stage 3 `--opt 2`; `--opt 0` gave the same totals on 2026-12-23.
 
 `run.py conformance` prints the runner's summary, with the cases sent and skipped by format and
