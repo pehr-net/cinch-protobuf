@@ -2,9 +2,39 @@
 
 # cinch-protobuf: bench report
 
-**Preliminary.** 2 of these 3 records have not been reviewed for integrity: their figures are the wall-clock time of one call on a shared VM, each record's clock and load given with it.
+**Preliminary.** 2 of these 4 records have not been reviewed for integrity: their figures are the wall-clock time of one call on a shared VM, each record's clock and load given with it.
 
 Every bench record in [bench/results/](../results/), newest first, rendered by portbench render.py (its README says what a record holds and how these figures are computed). A figure is quoted with its machine and compiler, and between implementations only within one run.
+
+## cinch-protobuf against prost: from 7.9x slower (decode/verified) to 12x slower (encode) (time per call, lower is faster): decode and encode a 3 KB Protocol Buffers message (bench.Order) · protobuf/compare/2026-12-25T1030-chatg
+
+Reference: `protobuf/compare/2026-12-25T1030-chatg`.
+
+- Machine: chatg, 12 cores (Intel(R) Core(TM) Ultra X7 358H, microcode 0x11a), a KVM guest on girdwood, kernel 7.0.0-56-generic, load 0.4, 0.7, 1.4 at the start
+- Compiler: Cinch Stage 3 at upstream `dd48b4847` (2026-12-24), unpatched; `--opt 2`, LTO thin
+- Implementations:
+  - cinch-protobuf (Cinch): cinch-protobuf at `928f3ab87`
+  - prost (Rust crate): prost 0.14.6, cinch-bindings' crates route: prost's decode and encode_to_vec by path, structs derived with prost's macros (bench/routes.cinch)
+  - upb (Python package): protobuf 7.37.1, cinch-bindings' pypi route, call by call; the class built at run time from the descriptor set (bench/routes.cinch)
+- Upstream: protobuf v37.1 `cd9ea386b`, protobuf-docs `7ebe57b81`
+- Launches: 10, each 20 rounds measured after 1 warm-up, the implementations interleaved within each round; every interval is over the launches; clock: portbench's clocks (clocks.rs) around one call: CLOCK_MONOTONIC as real_time, the calling thread's CPU time as cpu_time, the process's as process_cpu_time
+- Run: steal 0.00% of the machine's CPU time; other work kept 0.02 CPUs busy on average; process CPU time over wall time cinch-protobuf 1.00, prost 1.00, upb 1.00
+- Notes: decode: 5,000 reads of bench.Order (about 3 KB: 64 items, 128 packed codes, a nested address), each summing the same fields. encode: the order decoded once, then encoded 20,000 times; the answer sums the lengths and the last encoding's bytes. All three libraries write identical bytes.
+- Record: [2026-12-25T1030-chatg.json](../results/2026-12-25T1030-chatg.json)
+
+![cinch-protobuf against prost: from 7.9x slower (decode/verified) to 12x slower (encode) (time per call, lower is faster): decode and encode a 3 KB Protocol Buffers message (bench.Order) · protobuf/compare/2026-12-25T1030-chatg](./2026-12-25T1030-chatg.svg)
+
+Each round is a faint dot and each median a large one with its 95% interval; the axis is logarithmic.
+
+**decode and encode a 3 KB Protocol Buffers message (bench.Order), `protobuf/compare/2026-12-25T1030-chatg`: time per call in milliseconds, and Cinch's time over each other's.** Cinch is faster than prost in 0 of 2 cases and slower in 2; faster than upb in 0 of 2 cases and slower in 2. A time is the median of 10 launches' medians, each over 20 rounds; a ratio is each launch's median of its rounds paired, then the median over launches, and below 1 Cinch is faster.
+
+| case: what it times | cinch-protobuf, ms per call | prost, ms per call | Cinch / prost, time ratio, below 1 = Cinch faster | upb, ms per call | Cinch / upb, time ratio, below 1 = Cinch faster |
+|---|---|---|---|---|---|
+| decode the 3 KB order 5,000 times, checking the input (decode/verified) | 470 | 59.9 | 7.86 | 291 | 1.62 |
+| decode it 5,000 times, trusting the input (Cinch alone) (decode/trusted) | 585 |  |  |  |  |
+| encode the order 20,000 times (encode) | 494 | 40.7 | 12.1 | 61.3 | 8.07 |
+
+Every difference is significant at p < 0.05 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
 
 ## cinch-protobuf against prost: from 5.8x slower (decode/verified) to 30x slower (encode) (time per call, lower is faster): decode and encode a 3 KB Protocol Buffers message (bench.Order) · protobuf/compare/2026-12-23T1742-chatg
 
@@ -30,8 +60,8 @@ Each round is a faint dot and each median a large one with its 95% interval; the
 
 | case: what it times | cinch-protobuf, ms per call | prost, ms per call | Cinch / prost, time ratio, below 1 = Cinch faster | upb, ms per call | Cinch / upb, time ratio, below 1 = Cinch faster |
 |---|---|---|---|---|---|
-| decode the 3 KB order 20,000 times, checking the input (decode/verified) | 1391 | 239 | 5.82 | 1182 | 1.18 |
-| decode it 20,000 times, trusting the input (Cinch alone) (decode/trusted) | 812 |  |  |  |  |
+| decode the 3 KB order 5,000 times, checking the input (decode/verified) | 1391 | 239 | 5.82 | 1182 | 1.18 |
+| decode it 5,000 times, trusting the input (Cinch alone) (decode/trusted) | 812 |  |  |  |  |
 | encode the order 20,000 times (encode) | 1264 | 41.5 | 30.4 | 62.8 | 20.1 |
 
 Every difference is significant at p < 0.05 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
@@ -62,8 +92,8 @@ Each round is a faint dot and each median a large one with its 95% interval; the
 
 | case: what it times | cinch-protobuf, ms per call | prost, ms per call | Cinch / prost, time ratio, below 1 = Cinch faster | upb, ms per call | Cinch / upb, time ratio, below 1 = Cinch faster | prost-shim, ms per call | Cinch / prost-shim, time ratio, below 1 = Cinch faster | upb-shim, ms per call | Cinch / upb-shim, time ratio, below 1 = Cinch faster |
 |---|---|---|---|---|---|---|---|---|---|
-| decode the 3 KB order 20,000 times, checking the input (decode/verified) | 1845 | 334 | 5.55 | 1638 | 1.14 | 325 | 5.62 | 527 | 3.57 |
-| decode it 20,000 times, trusting the input (Cinch alone) (decode/trusted) | 989 |  |  |  |  |  |  |  |  |
+| decode the 3 KB order 5,000 times, checking the input (decode/verified) | 1845 | 334 | 5.55 | 1638 | 1.14 | 325 | 5.62 | 527 | 3.57 |
+| decode it 5,000 times, trusting the input (Cinch alone) (decode/trusted) | 989 |  |  |  |  |  |  |  |  |
 | encode the order 20,000 times (encode) | 1665 | 53.6 | 31.2 | 77.5 | 21.6 | 61.3 | 27.2 | 65.3 | 25.7 |
 
 Every difference is significant at p < 0.001 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
@@ -92,8 +122,8 @@ Each round is a faint dot and each median a large one with its 95% interval; the
 
 | case: what it times | cinch-protobuf, ms per call | prost, ms per call | Cinch / prost, time ratio, below 1 = Cinch faster | upb, ms per call | Cinch / upb, time ratio, below 1 = Cinch faster |
 |---|---|---|---|---|---|
-| decode the 3 KB order 20,000 times, checking the input (decode/verified) | 2385 | 405 | 5.54 | 743 | 3.46 |
-| decode it 20,000 times, trusting the input (Cinch alone) (decode/trusted) | 1335 | 437 | 2.97 | 687 | 1.85 |
+| decode the 3 KB order 5,000 times, checking the input (decode/verified) | 2385 | 405 | 5.54 | 743 | 3.46 |
+| decode it 5,000 times, trusting the input (Cinch alone) (decode/trusted) | 1335 | 437 | 2.97 | 687 | 1.85 |
 | encode the order 20,000 times (encode) | 2160 | 75.1 | 26.2 | 79.8 | 24.8 |
 
 Every difference is significant at p < 0.001 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
