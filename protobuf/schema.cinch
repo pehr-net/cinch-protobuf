@@ -20,7 +20,6 @@
 -- itself is read with protobuf/view.
 
 import data/array as array
-import data/array-list (arraylist-from-list, arraylist-sort-by, arraylist-to-list)
 import data/bool as bool
 import data/bytes as bytes
 import data/core
@@ -343,15 +342,45 @@ map-entry b opts = case opts of
   Cons o rest -> if eq-i64 (field-varint b o.sstart (span-end o) 7 0) 1 then True else map-entry b rest
 
 -- | `fs` by field number: as they are when their numbers never fall, which is how most descriptions
--- declare them, else sorted in place. Two fields of one number, which no valid description has, come
--- in either order then.
+-- declare them, else merged from runs of one, in loops. Fields of one number keep their order. (The
+-- library's list sort takes stack for each element, and its array sort is not in the library's object.)
 in-number-order: List Field -> List Field
 in-number-order fs =
   if rising fs 0 then fs
-    else arraylist-to-list (arraylist-sort-by by-number (arraylist-from-list fs))
+    else rounds (map (\f -> Cons f Nil) fs) (array/length (array/from-list fs)) 64
 
-by-number: Field -> Field -> Ordering
-by-number x y = if x.fnum < y.fnum then LT else if eq-i64 x.fnum y.fnum then EQ else GT
+-- | The one run that merging `runs` in pairs, `j` times at most, leaves: 64 rounds do for any list. `n`
+-- is the fields in all of them.
+#[decreases(j)]
+rounds: List (List Field) -> Nat -> Nat -> List Field
+rounds runs n j = if j == 0 then Nil else
+  case runs of
+    Nil -> Nil
+    Cons a rest -> case rest of
+      Nil -> a
+      Cons _ _ -> rounds (reverse (pairs runs Nil n n)) n (j - 1)
+
+-- | Each two neighbours of `runs` merged, last first, before `acc`.
+#[decreases(k)]
+pairs: List (List Field) -> List (List Field) -> Nat -> Nat -> List (List Field)
+pairs runs acc n k = if k == 0 then acc else
+  case runs of
+    Nil -> acc
+    Cons a rest -> case rest of
+      Nil -> Cons a acc
+      Cons b more -> pairs more (Cons (merge a b Nil n) acc) n (k - 1)
+
+-- | `acc` backwards, then `xs` and `ys` merged; `k` is at least the fields in both.
+#[decreases(k)]
+merge: List Field -> List Field -> List Field -> Nat -> List Field
+merge xs ys acc k = if k == 0 then onto acc (onto (reverse xs) ys) else
+  case xs of
+    Nil -> onto acc ys
+    Cons x xr -> case ys of
+      Nil -> onto acc xs
+      Cons y yr ->
+        let first = y.fnum < x.fnum in
+        merge (if first then xs else xr) (if first then yr else ys) (Cons (if first then y else x) acc) (k - 1)
 
 -- | Whether the numbers of `fs` never fall, from `least` on.
 rising: List Field -> I64 -> Bool
