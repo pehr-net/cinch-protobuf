@@ -106,6 +106,10 @@ def main():
             "thread's CPU time as cpu_time, the process's as process_cpu_time",
             port_commit=args.port_commit, host=args.host,
             upstreams=record.upstreams(HERE.parent / "upstream.json"),
+            subject="decode and encode a 3 KB Protocol Buffers message (bench.Order)",
+            cases={"decode/verified": "decode the 3 KB order 5,000 times, checking the input",
+                   "decode/trusted": "decode it 5,000 times, trusting the input (Cinch alone)",
+                   "encode": "encode the order 20,000 times"},
             notes="decode: 5,000 reads of bench.Order (about 3 KB: 64 items, 128 packed codes, a "
                   "nested address), each summing the same fields. encode: the order decoded once, "
                   "then encoded 20,000 times; the answer sums the lengths and the last encoding's "

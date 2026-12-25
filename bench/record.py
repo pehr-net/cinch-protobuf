@@ -1,4 +1,4 @@
-# Copied unchanged from portbench/record.py at 3747d56; copy it again rather than edit it here.
+# Copied unchanged from portbench/record.py at ccbe79a; copy it again rather than edit it here.
 """The results record a Cinch port's bench run writes on the VM (portbench/README.md).
 
 Standard library only, since it runs in the VM's build sandbox beside the port's compare.py.

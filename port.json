@@ -124,9 +124,9 @@
  "benches": {"compare": {
   "subject": "decode and encode a 3 KB Protocol Buffers message (bench.Order)",
   "cases": {
-   "decode/verified": "decode the 3 KB order 5,000 times, checking the input",
-   "decode/trusted": "decode it 5,000 times, trusting the input (Cinch alone)",
-   "encode": "encode the order 20,000 times"
+   "decode/verified": "decode the 3 KB order many times, checking the input",
+   "decode/trusted": "decode it as many times, trusting the input (Cinch alone)",
+   "encode": "encode the order many times"
   }
  }}
 }
