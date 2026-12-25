@@ -8,6 +8,7 @@ import data/list as list
 import data/option as option
 import data/string as string
 import tests/check
+import tests/message
 import tests/schema
 import protobuf/message
 import tests/wire
@@ -20,7 +21,7 @@ say: String -> [IO] Unit
 say s = ioWrite (string/to-bytes (string/concat s "\n"))
 
 all-tests: Pool -> List Outcome
-all-tests p = list/append (wire-tests ()) (schema-tests p)
+all-tests p = list/append (wire-tests ()) (list/append (schema-tests p) (message-tests p))
 
 -- | The whole of the file at `path` (under 4 MiB), or no bytes.
 slurp: String -> [IO] Bytes

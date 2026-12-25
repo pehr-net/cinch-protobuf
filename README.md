@@ -15,9 +15,9 @@ suite are authoritative: where this library disagrees with them, the bug is ours
 
 | Part | State | Checked by |
 | --- | --- | --- |
-| Wire primitives: varints (up to ten bytes, overlong tags refused), zigzag, fixed32 and fixed64, length-delimited spans, UTF-8 validation | Written | `tests/wire.cinch` (9 tests) and the conformance suite |
+| Wire primitives: varints (up to ten bytes, overlong tags refused), zigzag, fixed32 and fixed64, length-delimited spans, UTF-8 validation | Written | `tests/wire.cinch` (10 tests) and the conformance suite |
 | Descriptions as data: FileDescriptorSet to a pool of messages and enums, proto2, proto3 and editions (2023 and the unstable edition) with their features resolved per file, message, field and enum; extensions joined to the message they extend | Written | `tests/schema.cinch` (4 groups) on the conformance suite's own descriptor set |
-| Decoding into a message: every scalar kind, strings checked as UTF-8 where the features say so, packed and unpacked repeated fields either way, nested messages, groups, oneofs, closed enums (an undeclared number goes to the unknown fields), unknown fields kept byte for byte, depth limit 100 | Written | Conformance suite, binary |
+| Decoding into a message: every scalar kind, strings checked as UTF-8 where the features say so, packed and unpacked repeated fields either way, nested messages, groups, oneofs, closed enums (an undeclared number goes to the unknown fields), unknown fields kept byte for byte, at most 100 messages and groups nested, a range outside the buffer refused | Written | Conformance suite, binary; `tests/message.cinch` (3 groups) for the nesting limit, the range, and a span outside its buffer encoded as empty |
 | Encoding a message: presence and default rules, packed or not by the field's features, oneof last-member rule, merging of repeated occurrences of a singular message, unknown fields written back | Written | Conformance suite, binary |
 | A view: reading chosen fields straight from the bytes, building nothing | Written | The bench, which requires the same answer as prost and upb |
 | JSON and text format | Not yet | The suite's JSON and text cases are answered "skipped" |
@@ -26,6 +26,26 @@ suite are authoritative: where this library disagrees with them, the bug is ours
 with `message_encoding = DELIMITED`) is decoded and encoded as a message. A group in a field
 the description does not know is skipped over, matched start to end, and kept with the other
 unknown fields; an unmatched end group, or wire type 6 or 7, fails the parse.
+
+## Proofs
+
+`port.json`'s `proofs` states the parser proof set. Building `proofs/parser-check.cinch` with
+Stage 3 checks the wire, view, schema and message modules whole, and `run.py prove` also
+requires every program under `proofs/false/` to be refused.
+
+| Property | Stated |
+| --- | --- |
+| Every byte access in bounds | Yes |
+| No trap reachable from any input | Yes; running out of memory or stack is outside it |
+| Termination on every input | Yes, by levels of nesting left, then fields left |
+| Bounded resources | In part: recursion depth is proved, that messages and unknown groups share one limit of 100 is tested, and memory in proportion to the input is argued, not proved |
+| Decode after encode is the identity | In part: proved for each scalar wire type's bytes (`proofs/round-trip-check.cinch`); that the loops apply those steps in order is tested, and so are whole messages |
+
+The rest of the set is excluded, each with its reason in `port.json`. No lemma is assumed.
+
+What the proofs rest on, and what the library can touch or be touched by, is `port.json`'s
+`environment` (cinch-ports, "Environment"). A message keeps spans of its input, so a caller lending
+memory must leave it unchanged for as long as the message is used.
 
 ## Conformance
 

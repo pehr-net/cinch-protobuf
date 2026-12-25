@@ -14,7 +14,9 @@
 -- cursor the same way, into a buffer sized for it in advance.
 --
 -- Positions are `I64` byte indexes; every load is bounded by a branch, and a
--- load outside the buffer gives 0. The UTF-8 check is our own because the
+-- load outside the buffer gives 0. So a limit handed to `read-varint`, `skip-bytes` or
+-- `utf8-ok` must lie within the buffer: past its end they read 0s and report success.
+-- protobuf/view and protobuf/message keep every limit within it. The UTF-8 check is our own because the
 -- standard library's (`utf8/valid`, data/bytes/utf8) takes a whole buffer and
 -- this one checks a field's range in place.
 
@@ -27,7 +29,7 @@ import data/nat as nat
 export nat-of, load-u8, load-le32, load-le64, store-u8, store-le32, store-le64, copy-bytes
 export cursor-new, cursor-at, cursor-set, cursor-ok, cursor-fail
 export read-varint, read-fixed32, read-fixed64, skip-bytes
-export varint-size, write-varint, write-fixed32, write-fixed64, write-range, write-tag, tag-size
+export varint-more, varint-add, shr-logical, varint-size, write-varint, write-fixed32, write-fixed64, write-range, write-tag, tag-size
 export zigzag-decode, zigzag-encode, low32-signed, low32
 export utf8-ok
 
@@ -135,10 +137,14 @@ varint-rest b c lim p acc shift k =
   if k == 0 then cursor-fail c
     else if 0 <= p && p < lim then
       let x = load-u8 b p in
-      let acc2 = bit-or-i64 acc (wrapping-shl-i64 (bit-and-i64 x 127) (wrapping-i64-to-u32 shift)) in
+      let acc2 = varint-add acc x shift in
       if x < 128 then let _ = cursor-set c (wrapping-add-i64 p 1) in acc2
         else varint-rest b c lim (wrapping-add-i64 p 1) acc2 (wrapping-add-i64 shift 7) (k - 1)
     else cursor-fail c
+
+-- | `acc` with varint byte `x`'s seven bits put in at `shift`.
+varint-add: I64 -> I64 -> I64 -> I64
+varint-add acc x shift = bit-or-i64 acc (wrapping-shl-i64 (bit-and-i64 x 127) (wrapping-i64-to-u32 shift))
 
 -- | The four bytes at the cursor, as an unsigned value.
 read-fixed32: Bytes -> Bytes -> I64 -> I64
@@ -213,8 +219,12 @@ varint-out b c p v k =
       let _ = store-u8 b p v in
       cursor-set c (wrapping-add-i64 p 1)
     else
-      let _ = store-u8 b p (bit-or-i64 (bit-and-i64 v 127) 128) in
+      let _ = store-u8 b p (varint-more v) in
       varint-out b c (wrapping-add-i64 p 1) (shr-logical v 7) (k - 1)
+
+-- | The varint byte for the low seven bits of `v` when more bytes follow it.
+varint-more: I64 -> I64
+varint-more v = bit-or-i64 (bit-and-i64 v 127) 128
 
 write-fixed32: Bytes -> Bytes -> I64 -> Unit
 write-fixed32 b c v =

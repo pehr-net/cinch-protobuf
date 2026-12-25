@@ -1,0 +1,17 @@
+-- | False round-trip: `zigzag-decode` shifting with the sign, wrong for every value
+-- whose zigzag form uses bit 63.
+
+import data/core
+import data/machine
+
+zigzag-decode: I64 -> I64
+zigzag-decode v = bit-xor-i64 (wrapping-shr-i64 v (wrapping-i64-to-u32 1)) (wrapping-sub-i64 0 (bit-and-i64 v 1))
+
+zigzag-encode: I64 -> I64
+zigzag-encode v = bit-xor-i64 (wrapping-shl-i64 v (wrapping-i64-to-u32 1)) (wrapping-shr-i64 v (wrapping-i64-to-u32 63))
+
+proof zigzag-back: (v: I64) -> zigzag-decode (zigzag-encode v) == v
+zigzag-back v = by bv_decide
+
+main: Unit -> Int
+main _ = 0

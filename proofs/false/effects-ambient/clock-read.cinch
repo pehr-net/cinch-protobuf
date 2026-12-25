@@ -1,0 +1,6 @@
+-- | False purity: a varint-size that reads the clock, its type unchanged.
+-- The effects keys are read from clock-read/wire.cinch.
+import proofs/false/effects-ambient/clock-read/wire as changed
+
+main: [IO] Int
+main = if changed/varint-size 300 == 0 then 0 else 1

@@ -1,7 +1,7 @@
 {
  "port": "cinch-protobuf",
  "ship": ["port.json", "steps", "upstream.json", "main.cinch", "testee.cinch", "compare.cinch", "profile.cinch",
-          "protobuf", "tests", "conformance", "bench",
+          "protobuf", "tests", "proofs", "conformance", "bench",
           "competitors/Cargo.toml", "competitors/src", "routes/crates/Cargo.toml", "routes/crates/Cargo.lock"],
  "sources": {"cinch-bindings": {"ship": ["project"]}},
  "steps": {
@@ -19,6 +19,99 @@
               "bring_back": [{"from": "record.json", "to": "bench/results/", "as": "record"}]},
   "profile": {"help": "callgrind over profile.cinch, this library alone; the top of the annotation printed",
               "sandbox": "build", "script": "steps/profile.sh"}
+ },
+ "environment": {
+  "trusted-base": {
+   "obligation-generation": {"relied_on_by": "every claim"},
+   "arithmetic-checker": {"relied_on_by": ["parser/bounds", "parser/no-fault", "parser/terminates", "parser/bounded-resources"]},
+   "bit-vector-checker": {"relied_on_by": ["parser/round-trip"]},
+   "sat-checker": {"not_relied_on": "the port has no primitive body of its own"},
+   "core-recheck": {"relied_on_by": "every claim"},
+   "compiler-build": {"relied_on_by": "every claim"},
+   "lowering": {"relied_on_by": "every claim"},
+   "runtime": {"relied_on_by": "every claim"},
+   "declared-preconditions": {"relied_on_by": ["parser/bounds", "parser/no-fault"]},
+   "foreign-code": {"not_relied_on": "effects/foreign-listed holds with an empty list"},
+   "memory": {"assumed": "memory suffices: running out is outside every claim", "relied_on_by": "every claim", "tested": "nothing", "note": "no call takes a limit: what a decode keeps grows with its input"},
+   "stack": {"assumed": "the stack holds 101 nested calls of the decoder and the encoder: running out is outside the claim", "relied_on_by": ["parser/no-fault"], "tested": "tests/message.cinch decodes and encodes messages and groups nested 100 deep; nothing measures the stack a level takes"},
+   "varint-loops": {"assumed": "wire's varint loops take the proved steps in order, a byte stored is the byte loaded, and the fixed-width loads and stores compute the expressions the lemmas restate", "relied_on_by": ["parser/round-trip"], "tested": "tests/wire.cinch, both edges of every varint length, and the conformance suite"},
+   "platform": {"assumed": "64-bit Linux", "relied_on_by": "every claim", "tested": "the test suite and conformance, on the test machines only"}
+  },
+  "isolation": {
+   "files": {"excluded_by": ["effects/pure-core"]},
+   "standard-streams": {"excluded_by": ["effects/pure-core"]},
+   "network": {"excluded_by": ["effects/pure-core"]},
+   "environment-variables": {"excluded_by": ["effects/pure-core"]},
+   "processes": {"excluded_by": ["effects/pure-core"]},
+   "clock": {"excluded_by": ["effects/pure-core"]},
+   "randomness": {"excluded_by": ["effects/pure-core"]},
+   "raw-memory": {"excluded_by": ["effects/pure-core"]},
+   "foreign-calls": {"excluded_by": ["effects/foreign-listed"], "not_shown": "the runtime built-ins the standard library uses, which the list leaves out"},
+   "caller-buffers": {"open": "protobuf/wire's cursors, stores and writers write into the Bytes the caller passes, by design. Read from the source, decode, encode and the view write only into buffers they allocate, and no type can say so", "not_shown": "that decoding leaves its input as it was"},
+   "input-changed-by-task": {"open": "no claim here covers it. Cinch is reported to refuse handing one Bytes to two tasks (DEFLATE's trial, cinch-compression); not tried with this port", "not_shown": "a decoded message keeps spans of its input, so the time a change matters lasts as long as the message"},
+   "input-changed-by-foreign-code": {"open": "no Cinch proof can see it: a caller lending memory must keep it unchanged while a message decoded from it is in use", "not_shown": "a string's UTF-8 is checked when it is decoded and its bytes are read again by whoever uses it, so a change could give text never checked; each read is still tested against the length"},
+   "input-changed-by-another-process": {"open": "a caller can lend a mapped file, and must keep it unchanged while a message decoded from it is in use", "not_shown": "a string's UTF-8 is checked when it is decoded and its bytes are read again by whoever uses it, so a change could give text never checked; each read is still tested against the length"},
+   "memory-exhaustion": {"open": "the runtime stops the program with exit code 73", "not_shown": "how much memory a call needs"}
+  }
+ },
+ "proofs": {
+  "effects/pure-core": {
+   "claim": "no export of protobuf/wire, view, message or schema has an effect in its type, and the source of every module they reach, the standard library apart, holds no foreign import, no prim and no axiom. A store into a Bytes, the caller's included, shows in no type, so this says nothing of it",
+   "entry": "main.cinch",
+   "surface": ["protobuf/wire.cinch", "protobuf/view.cinch", "protobuf/message.cinch", "protobuf/schema.cinch"],
+   "false": "proofs/false/effects-ambient"
+  },
+  "effects/capability-only": {
+   "claim": "no export of protobuf/wire, view, message or schema does input or output, so none reaches a network, file, clock, environment or random source without a capability: the source of every module they reach, the standard library apart, holds no foreign import, no prim and no axiom",
+   "entry": "main.cinch",
+   "surface": ["protobuf/wire.cinch", "protobuf/view.cinch", "protobuf/message.cinch", "protobuf/schema.cinch"],
+   "false": "proofs/false/effects-ambient"
+  },
+  "effects/foreign-listed": {
+   "claim": "protobuf/wire, view, message and schema reach no C symbol, by a foreign import or from a prim; what the standard library calls is the compiler's",
+   "entry": "main.cinch",
+   "surface": ["protobuf/wire.cinch", "protobuf/view.cinch", "protobuf/message.cinch", "protobuf/schema.cinch"],
+   "foreign": [],
+   "false": "proofs/false/effects-foreign"
+  },
+  "effects/bounded-writes": {"excluded": "protobuf/wire's store and write functions store into the Bytes the caller passes, and an interface does not say which Bytes a function writes into (cinch-patch-series friction 83); that every write is in bounds is parser/bounds"},
+  "parser/bounds": {
+   "claim": "every byte read, write and copy in protobuf/wire, view, schema and message is in bounds: each goes through wire's loads, stores and copy-bytes, whose guards discharge the data/bytes preconditions, over varints, tags, fixed values, length-delimited fields and what the encoder writes",
+   "check": "proofs/parser-check.cinch",
+   "proved": ["protobuf/wire.cinch", "protobuf/view.cinch", "protobuf/schema.cinch", "protobuf/message.cinch"],
+   "false": "proofs/false/parser-bounds"},
+  "parser/no-fault": {
+   "claim": "no trap is reachable from any input in protobuf/wire, view, schema and message: every nat/from-i64 carries its 0 <= x evidence, nothing divides, and every shift and sum is a total wrapping form; running out of memory or stack is outside the claim",
+   "check": "proofs/parser-check.cinch",
+   "proved": ["protobuf/wire.cinch", "protobuf/view.cinch", "protobuf/schema.cinch", "protobuf/message.cinch"],
+   "false": "proofs/false/parser-no-fault"},
+  "parser/terminates": {
+   "claim": "every loop and recursion in protobuf/wire, view, schema and message terminates on every input, by a measure the checker proves: levels of nesting left, then fields left, for messages and groups; varint bytes left; string bytes left; list elements left",
+   "check": "proofs/parser-check.cinch",
+   "proved": ["protobuf/wire.cinch", "protobuf/view.cinch", "protobuf/schema.cinch", "protobuf/message.cinch"],
+   "false": "proofs/false/parser-terminates"},
+  "parser/verify-implies-safe-read": {"excluded": "decoding is one pass that checks as it reads: there is no separate validator whose verdict a reader relies on, and every reader checks its own bounds"},
+  "parser/validator-matches-spec": {"excluded": "no spec of the wire format written apart from the code; acceptance rests on protobuf's own conformance suite"},
+  "parser/round-trip": {
+   "claim": "for each scalar wire type, decoding what the encoder writes gives the value back: varints of every length from 1 to 10 bytes over all of I64, zigzag, int32, uint32 and sint32 in their ranges, fixed32 and fixed64; the varint, zigzag and 32-bit lemmas are over wire's own functions, the fixed32 and fixed64 ones over the same expressions restated, not over its loads and stores; no lemma is assumed",
+   "status": "partial",
+   "tested": "that the loops take these steps in order and that a byte stored is the byte loaded (tests/wire.cinch at both edges of every varint length); whole messages, strings and packed fields rest on the conformance suite, whose answers are decoded and encoded again",
+   "check": "proofs/round-trip-check.cinch",
+   "proved": [
+    "protobuf/wire.cinch",
+    "proofs/round-trip-check.cinch"
+   ],
+   "false": "proofs/false/parser-round-trip"
+  },
+  "parser/non-malleable": {"excluded": "it does not hold for Protocol Buffers, by design: a varint may be padded with continuation bytes (01 and 81 00 are both 1), fields may come in any order, a singular field may be repeated with the last value winning, a repeated scalar may be packed or not, and unknown fields are kept as they came. The format promises no canonical encoding, and a parser that refused these would refuse valid messages; so equal messages are never to be judged by equal bytes, as in a signature or a cache key"},
+  "parser/single-fetch": {"excluded": "the input is a Bytes this process owns, never shared during a call; a decoded string is a span of it, read again by whoever uses it"},
+  "parser/bounded-resources": {
+   "claim": "recursion is bounded whatever the input: a message's parse starts with at most 101 levels and a group's skip with at most 100, each a precondition every call discharges, and each nested level takes one fewer",
+   "status": "partial",
+   "tested": "that messages and unknown groups share one limit of 100, as protobuf's do (tests/message.cinch); and by reading, not proved: a decode keeps at most one list entry, of a fixed size, per input byte, and copies no string or bytes of the input; an undeclared number in a packed closed enum is encoded again into a buffer of at most 20 bytes",
+   "check": "proofs/parser-check.cinch",
+   "proved": ["protobuf/wire.cinch", "protobuf/view.cinch", "protobuf/schema.cinch", "protobuf/message.cinch"],
+   "false": "proofs/false/parser-bounded-resources"}
  },
  "benches": {"compare": {
   "subject": "decode and encode a 3 KB Protocol Buffers message (bench.Order)",

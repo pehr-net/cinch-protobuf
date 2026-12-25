@@ -1,0 +1,10 @@
+-- | protobuf/wire's varint-size through the C library's labs, which the claim's `foreign` list,
+-- empty, does not name.
+import protobuf/wire as real
+
+export varint-size
+
+foreign import ccall "labs" c-labs: I64 -> [IO] I64
+
+varint-size: I64 -> [IO] I64
+varint-size v = c-labs (real/varint-size v)

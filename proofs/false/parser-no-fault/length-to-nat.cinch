@@ -1,0 +1,12 @@
+-- | False no-fault: protobuf/wire.cinch's `nat-of` without its `0 <= x` test, so a length
+-- read from the wire with its top bit set reaches `nat/from-i64`.
+
+import data/bytes as bytes
+import data/core
+import data/nat as nat
+
+nat-of: I64 -> Nat
+nat-of x = nat/from-i64 x
+
+main: [IO] Int
+main = if bytes/len (bytes/new (nat-of 4)) == 4 then 0 else 1

@@ -1,0 +1,14 @@
+-- | protobuf/wire's varint-size, answering 0 where /etc/hostname opens: input with no
+-- capability in its type.
+import data/core (Err, Ok)
+import data/path as path
+import effect/file as file
+import protobuf/wire as real
+
+export varint-size
+
+varint-size: I64 -> [IO] I64
+varint-size v = case file/open (path/from-string "/etc/hostname") of
+  Err _ -> real/varint-size v
+  Ok f -> case file/close f of
+    _ -> 0

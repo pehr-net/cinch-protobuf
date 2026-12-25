@@ -1,0 +1,17 @@
+-- | False terminates: protobuf/view.cinch's scan of a message with the bytes left as its measure
+-- and a field's length believed, so a field of length 0 is met again for ever. It is
+-- proofs/parser-check.cinch's `fields-from`, which is proved, without the test `1 <= n`.
+
+import data/bytes as bytes
+import data/core
+
+#[decreases(lim - p)]
+fields-from: Bytes -> I64 -> I64 -> I64 -> I64
+fields-from b p lim got =
+  if 0 <= p && p < lim && p < bytes/len-i64 b && lim <= 2147483648 then
+      let n = u8-to-i64 (bytes/get-u8-at b p) in
+      if n <= 255 then fields-from b (wrapping-add-i64 p n) lim (wrapping-add-i64 got 1) else got
+    else got
+
+main: [IO] Int
+main = if eq-i64 (fields-from (bytes/new 0) 0 0 0) 0 then 0 else 1

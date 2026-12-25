@@ -1,0 +1,13 @@
+-- | protobuf/wire's varint-size through the C library's labs, named only in a `uses` clause.
+import protobuf/wire as real
+
+export varint-size
+
+prim c-labs: I64 -> I64
+  unsafe llvm {
+    %r = call i64 @labs(i64 %0)
+    ret i64 %r
+  } uses (labs: I64 -> I64)
+
+varint-size: I64 -> I64
+varint-size v = c-labs (real/varint-size v)

@@ -65,6 +65,16 @@ t-round-trips _ = outcome "varint-round-trips"
   (Cons (round-trip i64-min)
   (Cons (round-trip 4294967296) Nil)))))))
 
+-- | The largest value of each varint length, and the one after it.
+t-each-length: Unit -> Outcome
+t-each-length _ = outcome "varint-each-length" (edges 7 9)
+
+#[decreases(k)]
+edges: I64 -> Nat -> List (Option String)
+edges shift k = if k == 0 then Nil else
+  let next = wrapping-shl-i64 1 (wrapping-i64-to-u32 shift) in
+  Cons (round-trip (wrapping-sub-i64 next 1)) (Cons (round-trip next) (edges (wrapping-add-i64 shift 7) (k - 1)))
+
 t-zigzag: Unit -> Outcome
 t-zigzag _ = outcome "zigzag"
   (Cons (expect-i64 "0" (zigzag-decode 0) 0)
@@ -95,7 +105,7 @@ t-utf8 _ = outcome "utf8"
 wire-tests: Unit -> List Outcome
 wire-tests _ =
   Cons (t-one-byte ()) (Cons (t-three-hundred ()) (Cons (t-minus-one ()) (Cons (t-eleven ()) (Cons (t-truncated ())
-  (Cons (t-round-trips ()) (Cons (t-zigzag ()) (Cons (t-low32 ()) (Cons (t-utf8 ()) Nil))))))))
+  (Cons (t-round-trips ()) (Cons (t-each-length ()) (Cons (t-zigzag ()) (Cons (t-low32 ()) (Cons (t-utf8 ()) Nil)))))))))
 
 i64-min: I64
 i64-min = wrapping-sub-i64 (-9223372036854775807) 1

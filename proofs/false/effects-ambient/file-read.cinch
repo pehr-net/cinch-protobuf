@@ -1,0 +1,6 @@
+-- | False purity and false capability use: a varint-size that opens a file.
+-- The effects keys are read from file-read/wire.cinch.
+import proofs/false/effects-ambient/file-read/wire as changed
+
+main: [IO] Int
+main = if changed/varint-size 300 == 0 then 0 else 1

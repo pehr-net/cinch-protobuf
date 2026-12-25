@@ -1,0 +1,18 @@
+-- | False bounds: protobuf/wire.cinch's `load-le32` with its limit one byte too far
+-- (`n - 3`), so a fixed32's last byte may lie past the end.
+
+import data/bytes as bytes
+import data/core
+import data/nat as nat
+
+load-le32: Bytes -> I64 -> I64
+load-le32 b i =
+  let n = bytes/len b in
+  if 0 <= i && 4 <= n then
+      let lim-n = n - 3 in
+      let lim = nat/to-i64 lim-n in
+      if i <= lim then u32-to-i64 (bytes/load-le32-at b i) else 0
+    else 0
+
+main: [IO] Int
+main = if eq-i64 (load-le32 (bytes/new 4) 0) 0 then 0 else 1
