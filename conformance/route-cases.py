@@ -91,6 +91,30 @@ def wide_set(many):
     return descriptor_pb2.FileDescriptorSet(file=[wide, f])
 
 
+def types_set(many):
+    """`many` empty messages, `many` enums of one value, and `Pick`, which holds the last of each."""
+    f = descriptor_pb2.FileDescriptorProto(name='types.proto', package='routes', syntax='proto3')
+    f.message_type.extend(descriptor_pb2.DescriptorProto(name=f'M{i}') for i in range(many))
+    f.enum_type.extend(descriptor_pb2.EnumDescriptorProto(
+        name=f'E{i}', value=[descriptor_pb2.EnumValueDescriptorProto(name=f'Z{i}', number=0)]) for i in range(many))
+    f.message_type.add(name='Pick').field.extend([
+        field('e', 1, F.TYPE_ENUM, of=f'.routes.E{many - 1}'), field('m', 2, F.TYPE_MESSAGE, of=f'.routes.M{many - 1}')])
+    return descriptor_pb2.FileDescriptorSet(file=[f])
+
+
+def extended_set(many):
+    """`Base`, of one field, and `many` extensions of it, numbered from 20000."""
+    f = descriptor_pb2.FileDescriptorProto(name='extended.proto', package='routes')
+    base = f.message_type.add(name='Base')
+    base.field.append(field('own', 1, F.TYPE_INT32))
+    base.extension_range.add(start=20000, end=20000 + many)
+    for i in range(many):
+        x = field(f'x{i}', 20000 + i, F.TYPE_INT32)
+        x.extendee = '.routes.Base'
+        f.extension.append(x)
+    return descriptor_pb2.FileDescriptorSet(file=[f])
+
+
 def varint(n):
     out = b''
     while n > 127:
@@ -157,6 +181,8 @@ def main():
     c.describe('choice.pb', choice_set())
     many_declared = 60_000
     c.describe('wide.pb', wide_set(many_declared))
+    c.describe('types.pb', types_set(many_declared))
+    c.describe('extended.pb', extended_set(many_declared))
     order, node = ('order.pb', 'bench.Order'), ('tree.pb', 'routes.Node')
     choice = 'choice.pb', 'routes.Choice'
 
@@ -194,6 +220,8 @@ def main():
     last = varint((many_declared + 1000) << 3) + b'\x01'
     for name, value in (('last-of-many-declared', many_declared - 1), ('past-many-declared', many_declared)):
         c.judged(name, b'\x08' + varint(value) + b'\x12' + varint(len(last)) + last, 'wide.pb', 'routes.Pick', good=True)
+    c.judged('last-of-many-types', b'\x08\x05\x12\x00', 'types.pb', 'routes.Pick', good=True)
+    c.judged('last-of-many-extensions', varint((20000 + many_declared - 1) << 3) + b'\x07\x08\x01', 'extended.pb', 'routes.Base', good=True)
     c.judged('many-fields-cut-short', b'\x08\x01' * many + b'\x08', *order, good=False)
 
     c.judged('nested-101', nested(101), *node, good=False)
