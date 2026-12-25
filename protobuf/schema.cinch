@@ -23,7 +23,6 @@ import data/array as array
 import data/bool as bool
 import data/bytes as bytes
 import data/core
-import data/list as list
 import data/nat as nat
 import data/ordering as ordering
 import data/option as option
@@ -325,7 +324,7 @@ build-message b msgs enums exts d =
   let s = d.dspan in
   let declared = map (\f -> build-field b msgs enums d.dctx f) (field-spans b s.sstart (span-end s) 2) in
   let extra = map (\x -> build-field b msgs enums x.dctx x.dspan) (filter (\x -> x.dname == d.dname) exts) in
-  let fields = sort-by (\x y -> if x.fnum < y.fnum then LT else if x.fnum == y.fnum then EQ else GT) (list/append declared extra) in
+  let fields = sort-by (\x y -> if x.fnum < y.fnum then LT else if x.fnum == y.fnum then EQ else GT) (onto (reverse declared) extra) in
   let opts = field-spans b s.sstart (span-end s) 7 in
   let is-map = any (\o -> eq-i64 (field-varint b o.sstart (span-end o) 7 0) 1) opts in
   Message { mname = d.dname, mfields = array/from-list fields, mlist = fields, mby = number-table fields, mmap = is-map }

@@ -45,6 +45,8 @@
   {"name": "reencode/many-smallest-messages", "export": "reencode", "args": [{"file": "many-smallest-messages.bin"}, {"file": "order.pb"}, {"hex": "62656e63682e4f72646572"}], "output_len": 1000000, "output_sha256": "8e74bb79cec7d8106dd7145a049db1d9c2d5c5b2e9dfa640c8531cb65af6de4f"},
   {"name": "validate/many-fields-merged", "export": "validate", "args": [{"file": "many-fields-merged.bin"}, {"file": "order.pb"}, {"hex": "62656e63682e4f72646572"}], "accepted": true},
   {"name": "reencode/many-fields-merged", "export": "reencode", "args": [{"file": "many-fields-merged.bin"}, {"file": "order.pb"}, {"hex": "62656e63682e4f72646572"}], "output_len": 2000004, "output_sha256": "70bf24246127551873e3ff2967193d3c9fbe734c5fc79103dc68235e7c591624"},
+  {"name": "validate/many-parts-of-one-message", "export": "validate", "args": [{"file": "many-parts-of-one-message.bin"}, {"file": "order.pb"}, {"hex": "62656e63682e4f72646572"}], "accepted": true},
+  {"name": "reencode/many-parts-of-one-message", "export": "reencode", "args": [{"file": "many-parts-of-one-message.bin"}, {"file": "order.pb"}, {"hex": "62656e63682e4f72646572"}], "output_len": 5, "output_sha256": "54f272764d656c9b4be85f993f6338dfbd4ba6a804533f3decd6923491c6a9be"},
   {"name": "validate/many-fields-cut-short", "export": "validate", "args": [{"file": "many-fields-cut-short.bin"}, {"file": "order.pb"}, {"hex": "62656e63682e4f72646572"}], "error": 1},
   {"name": "reencode/many-fields-cut-short", "export": "reencode", "args": [{"file": "many-fields-cut-short.bin"}, {"file": "order.pb"}, {"hex": "62656e63682e4f72646572"}], "error": 1},
   {"name": "validate/nested-101", "export": "validate", "args": [{"file": "nested-101.bin"}, {"file": "tree.pb"}, {"hex": "726f757465732e4e6f6465"}], "error": 1},

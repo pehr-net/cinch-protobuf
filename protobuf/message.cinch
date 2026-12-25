@@ -60,12 +60,6 @@ msg-empty t = Msg { mtype = t, mhits = Nil }
 msg-merge: Msg -> Msg -> Msg
 msg-merge earlier later = Msg { mtype = earlier.mtype, mhits = onto (reverse earlier.mhits) later.mhits }
 
--- | `newest`, a list newest first, put back in order before `rest`, in the same stack whatever its length.
-onto: List Hit -> List Hit -> List Hit
-onto newest rest = case newest of
-  Nil -> rest
-  Cons h more -> onto more (Cons h rest)
-
 -- Decoding ----------------------------------------------------------------------
 
 -- | The message of type `t` in the `n` bytes of `b` from `start`, or `None`
@@ -368,7 +362,7 @@ field-size pool m f s hs w depth i =
         Nil -> 0
         Cons h rest -> case h.hval of
           VMsg x -> if has-hit s rest i then
-              (case merged m s w i (if s then -1 else f.foneof) None of
+              (case merged m s w i (if s then -1 else f.foneof) of
                 None -> 0
                 Some sub -> framed-size f (msg-size pool sub depth))
             else framed-size f (msg-size pool x depth)
@@ -380,23 +374,38 @@ field-size pool m f s hs w depth i =
       Cons h _ -> if f.fpresence || not (is-default h.hval) then value-size f h.hval else 0
 
 -- | Every value of the message field at `i` in `w` (wire order) merged in order,
--- or `None` when it has none. One value is returned as it is. `o` is the field's oneof, or
--- -1: another member of it clears what came before, as parsing does. Hits in field order
--- (`s`) hold no other member between two of one field's, so there `o` is -1.
-merged: Message -> Bool -> List Hit -> I64 -> I64 -> Option Msg -> Option Msg
-merged m s w i o acc = case w of
+-- or `None` when it has none. `o` is the field's oneof, or -1: another member of it
+-- clears what came before, as parsing does. Hits in field order (`s`) hold no other
+-- member between two of one field's, so there `o` is -1.
+merged: Message -> Bool -> List Hit -> I64 -> I64 -> Option Msg
+merged m s w i o = case merged-newest m s w i o None of
+  None -> None
+  Some x -> Some (Msg { mtype = x.mtype, mhits = reverse x.mhits })
+
+-- | The same onto `acc`, its hits newest first, so that each value's are moved once.
+merged-newest: Message -> Bool -> List Hit -> I64 -> I64 -> Option Msg -> Option Msg
+merged-newest m s w i o acc = case w of
   Nil -> acc
   Cons h rest ->
-    if eq-i64 h.hidx i then
-        (case h.hval of
-          VMsg x -> merged m s rest i o (case acc of
-            None -> Some x
-            Some a -> Some (msg-merge a x))
-          VInt _ -> merged m s rest i o acc
-          VSpan _ _ _ -> merged m s rest i o acc
-          VRaw _ _ _ -> merged m s rest i o acc)
-      else if s && i < h.hidx then acc
-      else merged m s rest i o (if in-oneof m o h.hidx then None else acc)
+    if (not (eq-i64 h.hidx i)) && s && i < h.hidx then acc
+      else merged-newest m s rest i o (merged-step m i o h acc)
+
+-- | `acc` after hit `h`.
+merged-step: Message -> I64 -> I64 -> Hit -> Option Msg -> Option Msg
+merged-step m i o h acc =
+  if eq-i64 h.hidx i then
+      (case h.hval of
+        VMsg x -> Some (Msg { mtype = x.mtype, mhits = onto x.mhits (hits-of acc) })
+        VInt _ -> acc
+        VSpan _ _ _ -> acc
+        VRaw _ _ _ -> acc)
+    else if in-oneof m o h.hidx then None
+    else acc
+
+hits-of: Option Msg -> List Hit
+hits-of got = case got of
+  None -> Nil
+  Some x -> x.mhits
 
 -- | Whether the field at `i` is a member of oneof `o`; no field is of a negative one.
 in-oneof: Message -> I64 -> I64 -> Bool
@@ -542,7 +551,7 @@ field-write pool m f s hs w out p depth i =
         Nil -> p
         Cons h rest -> case h.hval of
           VMsg x -> if has-hit s rest i then
-              (case merged m s w i (if s then -1 else f.foneof) None of
+              (case merged m s w i (if s then -1 else f.foneof) of
                 None -> p
                 Some sub -> framed-write pool f sub out p depth)
             else framed-write pool f x out p depth

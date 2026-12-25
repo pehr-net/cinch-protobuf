@@ -175,6 +175,7 @@ def main():
     c.judged('many-smallest-messages', b'\x1a\x00' * many, *order, good=True)
     inner = b'\x78\x00' * many
     c.judged('many-fields-merged', (b'\x3a' + varint(len(inner)) + inner) * 2, *order, good=True)
+    c.judged('many-parts-of-one-message', b'\x3a\x03\x0a\x01A' * 200_000, *order, good=True)
     c.judged('many-fields-cut-short', b'\x08\x01' * many + b'\x08', *order, good=False)
 
     c.judged('nested-101', nested(101), *node, good=False)

@@ -23,7 +23,7 @@ import protobuf/wire
 
 export Span (..), max-depth, wt-varint, wt-fixed64, wt-len, wt-start, wt-end, wt-fixed32
 export read-tag, tag-num, tag-wt, skip-value, skip-group
-export field-spans, field-varint, field-string, field-has, span-string
+export field-spans, field-varint, field-string, field-has, span-string, onto
 
 -- | A length-delimited value: where its bytes start, and how many.
 data Span = { sstart: I64, slen: I64 }
@@ -102,6 +102,14 @@ skip-group b c lim num depth k =
             else
               let _ = skip-plain b c lim wt in
               skip-group b c lim num depth (k - 1)
+
+-- | The elements of `xs` put before `rest` one by one, so the last comes first: a list newest
+-- first put back in order, or one in order turned. A loop, where `list/append` takes stack for
+-- each element.
+onto: forall a. List a -> List a -> List a
+onto xs rest = case xs of
+  Nil -> rest
+  Cons x more -> onto more (Cons x rest)
 
 -- | `lim`, or the end of `b` when that comes first.
 within: Bytes -> I64 -> I64
