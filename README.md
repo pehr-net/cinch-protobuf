@@ -144,7 +144,27 @@ Each round is a faint dot and each median a large one with its 95% interval; the
 Every difference is significant at p < 0.05 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
 <!-- portbench:end -->
 
-Where the time goes (callgrind over `profile.cinch`, 200 of each workload): about a third in
+### Instructions per call
+
+`run.py counts` runs each library alone on the same cases under callgrind. Each figure is the
+difference between two runs over the 200 calls between them, so start-up is in none; two such
+differences agreed to the instruction. Counts are not times: they leave out cache misses and
+how many instructions the processor runs at once.
+
+| Case | cinch-protobuf | prost | upb, from Python | Cinch / prost | Cinch / upb |
+| --- | --- | --- | --- | --- | --- |
+| decode/verified | 1,642,453 | 237,344 | 1,104,804 | 6.92 | 1.49 |
+| decode/trusted | 1,179,449 | | | | |
+| encode | 716,608 | 54,422 | 70,043 | 13.17 | 10.23 |
+
+2026-12-24 on chatg, prost 0.14.6, protobuf 7.37.1, `--opt 2`. The compiler is upstream `dd48b4847` with
+two of our patches, 0011 and the first form of 0074, shared compiler key `d411d2552b5769e5`. 0074
+is being corrected for 32-bit targets; if that changes the x86-64 code, these are run again. upb's
+decode includes the Python calls that read each field.
+
+### Where the time goes
+
+By callgrind over `profile.cinch`, 200 of each workload, before the counts above: about a third in
 freeing values as their counts reach zero, a fifth in reference count changes, 8% in varint
 reads. A decoded message is a list of values, one cons cell and one boxed value per field
 occurrence; prost decodes into a struct whose fields are already laid out. Narrowing that gap
@@ -169,6 +189,7 @@ flag; that work waits to be ranked against the other ports'.
   run.py conformance        # the conformance suite against testee.cinch; its report into scratch/conformance/
   run.py compare            # the speed table (a timing step)
   run.py profile            # callgrind over profile.cinch
+  run.py counts             # instructions per call beside prost and upb
   ```
 
 - **The compiler of record is Stage 3 at upstream plus the Cinch Patch Series**, the
