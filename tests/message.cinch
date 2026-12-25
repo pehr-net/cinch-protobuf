@@ -22,10 +22,7 @@ in-message: Bytes -> Bytes
 in-message body =
   let n = bytes/len-i64 body in
   let out = bytes/new (nat-of (wrapping-add-i64 (wrapping-add-i64 (tag-size 27) (varint-size n)) n)) in
-  let c = cursor-new 0 in
-  let _ = write-tag out c 27 2 in
-  let _ = write-varint out c n in
-  let _ = write-range out c body 0 n in
+  let _ = write-range out (write-varint out (write-tag out 0 27 2) n) body 0 n in
   out
 
 -- | `body` between the tags of group 9999, a field the message does not declare.
@@ -33,10 +30,7 @@ in-group: Bytes -> Bytes
 in-group body =
   let n = bytes/len-i64 body in
   let out = bytes/new (nat-of (wrapping-add-i64 (wrapping-add-i64 (tag-size 9999) (tag-size 9999)) n)) in
-  let c = cursor-new 0 in
-  let _ = write-tag out c 9999 3 in
-  let _ = write-range out c body 0 n in
-  let _ = write-tag out c 9999 4 in
+  let _ = write-tag out (write-range out (write-tag out 0 9999 3) body 0 n) 9999 4 in
   out
 
 -- | `wrap` applied `k` times to `body`.
@@ -115,5 +109,64 @@ t-built-spans p =
     (Cons (expect-true "unknown field held is written" (writes (holding p 0 (VRaw two 0 2)) (Cons 104 (Cons 105 Nil))))
     (Cons (expect-true "unknown field outside is left out" (writes (holding p 0 (VRaw two 0 3)) Nil)) Nil)))))))))
 
+-- | `body` in two nested messages, in a string of `n` bytes: each length is written after its body.
+around: Pool -> I64 -> Bool
+around p n =
+  let text = holding p 14 (VSpan (bytes/new (nat-of n)) 0 n) in
+  keeps p (in-message (in-message text))
+
+-- A length takes a second byte from 128 and a third from 16384. The string's own tag and
+-- length take 2 to 4 bytes of the body, and the inner message's 3 to 5 more.
+t-lengths: Pool -> Outcome
+t-lengths p = outcome "nested-lengths"
+  (Cons (expect-true "around 128" (all-around p 116 16))
+  (Cons (expect-true "around 16384" (all-around p 16368 20)) Nil))
+
+#[decreases(k)]
+all-around: Pool -> I64 -> Nat -> Bool
+all-around p n k = if k == 0 then True else around p n && all-around p (wrapping-add-i64 n 1) (k - 1)
+
+-- | A hit of TestAllTypesProto3's field `num`.
+hit: Message -> I64 -> Val -> Hit
+hit m num v = Hit { hidx = field-by-num m num, hval = v }
+
+-- | `x` as a message holding it in field `num` of type `t`.
+sub: Pool -> I64 -> I64 -> I64 -> Val
+sub p t num x = VMsg (Msg { mtype = t, mhits = (case pool-message p t of
+  None -> Nil
+  Some m -> Cons (hit m num (VInt x)) Nil) })
+
+-- | Hits in field order: an unknown field, an int32 met twice, a string, a message met twice, a
+-- repeated int32 packed and a repeated string, and two members of a oneof.
+sorted-hits: Pool -> Message -> List Hit
+sorted-hits p m =
+  let two = bytes-of (Cons 104 (Cons 105 Nil)) in
+  let t = type3 p in
+  Cons (Hit { hidx = -1, hval = VRaw (bytes-of (Cons 248 (Cons 255 (Cons 3 (Cons 1 Nil))))) 0 4 })
+  (Cons (hit m 1 (VInt 7)) (Cons (hit m 1 (VInt 300)) (Cons (hit m 14 (VSpan two 0 2))
+  (Cons (hit m 27 (sub p t 1 5)) (Cons (hit m 27 (sub p t 2 6))
+  (Cons (hit m 31 (VInt 1)) (Cons (hit m 31 (VInt (-1)))
+  (Cons (hit m 44 (VSpan two 0 1)) (Cons (hit m 44 (VSpan two 0 0))
+  (Cons (hit m 111 (VInt 9)) (Cons (hit m 113 (VSpan two 0 2)) Nil)))))))))))
+
+-- | The first hit moved to the end; the rest keep their order.
+turned: List Hit -> List Hit
+turned hs = case hs of
+  Nil -> Nil
+  Cons h rest -> list/append rest (Cons h Nil)
+
+encoded: Pool -> List Hit -> String
+encoded p hs = show-bytes (encode p (Msg { mtype = type3 p, mhits = hs }))
+
+t-order: Pool -> Outcome
+t-order p = outcome "hits-in-any-order"
+  (case pool-message p (type3 p) of
+    None -> Cons (Some "no TestAllTypesProto3") Nil
+    Some m ->
+      let hs = sorted-hits p m in
+      let want = "[8, 172, 2, 114, 2, 104, 105, 218, 1, 4, 8, 5, 16, 6, 250, 1, 11, 1, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1, 226, 2, 1, 104, 226, 2, 0, 138, 7, 2, 104, 105, 248, 255, 3, 1]" in
+      Cons (expect-true "in field order" (encoded p hs == want))
+      (Cons (expect-true "with the first moved last" (encoded p (turned hs) == want)) Nil))
+
 message-tests: Pool -> List Outcome
-message-tests p = Cons (t-nesting p) (Cons (t-range p) (Cons (t-built-spans p) Nil))
+message-tests p = Cons (t-nesting p) (Cons (t-range p) (Cons (t-built-spans p) (Cons (t-lengths p) (Cons (t-order p) Nil))))

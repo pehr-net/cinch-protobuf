@@ -22,11 +22,10 @@ round-trip: I64 -> Option String
 round-trip v =
   let n = varint-size v in
   let b = bytes/new (nat-of n) in
-  let c = cursor-new 0 in
-  let _ = write-varint b c v in
+  let end = write-varint b 0 v in
   let r = cursor-new 0 in
   let got = read-varint b r n in
-  if eq-i64 got v && eq-i64 (cursor-at c) n && eq-i64 (cursor-at r) n then None
+  if eq-i64 got v && eq-i64 end n && eq-i64 (cursor-at r) n then None
     else Some (string/concat "round trip of " (i64-text v))
 
 t-one-byte: Unit -> Outcome
