@@ -22,6 +22,10 @@ suite are authoritative: where this library disagrees with them, the bug is ours
 | A view: reading chosen fields straight from the bytes, building nothing | Written | The bench, which requires the same answer as prost and upb |
 | JSON and text format | Not yet | The suite's JSON and text cases are answered "skipped" |
 
+**Known fault.** When a oneof's message member is set, another member replaces it, and the first is
+set again, the message read keeps fields from its first setting. protoc's rule is that it starts
+empty. The conformance suite has no case for it.
+
 **Groups, by rule.** A group the description declares (proto2 `group`, or an editions field
 with `message_encoding = DELIMITED`) is decoded and encoded as a message. A group in a field
 the description does not know is skipped over, matched start to end, and kept with the other
