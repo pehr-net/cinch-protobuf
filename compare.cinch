@@ -44,7 +44,7 @@ import protobuf/wire
 import tests/check (i64-text)
 
 
--- portbench's clocks, from private-runner portbench/clocks.rs (competitors/src/clocks.rs),
+-- portbench's clocks, from cinch-ports portbench/clocks.rs (competitors/src/clocks.rs),
 -- built into the route's bridge with competitors/.
 foreign import ccall "portbench_wall_ns" now-ns: [IO] I64
 foreign import ccall "portbench_thread_cpu_ns" thread-cpu-ns: [IO] I64
