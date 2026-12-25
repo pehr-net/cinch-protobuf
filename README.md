@@ -8,7 +8,7 @@ Cinch projects (cinch-ports' README, "Three projects").
 
 **Status: in development; nothing here is a release.** Built: the binary wire format, read and
 written, and two functions callable from Rust and Python (`validate`, `reencode`). Tested: Google's
-conformance suite for the binary format, this port's own suite, and 76 cases that give the same
+conformance suite for the binary format, this port's own suite, and 80 cases that give the same
 answers from Rust and Python. Proved: every byte access in bounds, no trap on any input, and an end
 to every loop; memory use and whole-message round trips are tested or argued, not proved. Not done:
 JSON and text format, and speed, where it is several times slower than prost.
