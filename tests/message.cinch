@@ -168,5 +168,26 @@ t-order p = outcome "hits-in-any-order"
       Cons (expect-true "in field order" (encoded p hs == want))
       (Cons (expect-true "with the first moved last" (encoded p (turned hs) == want)) Nil))
 
+-- | The bytes `xs` decoded and encoded again.
+again: Pool -> List I64 -> String
+again p xs =
+  let b = bytes-of xs in
+  case decode p (type3 p) b 0 (bytes/len-i64 b) of
+    None -> "refused"
+    Some m -> show-bytes (encode p m)
+
+-- Fields 111 (a uint32) and 112 (a message, whose field 1 is an int32) are members of one oneof:
+-- setting one clears the other, so what 112 held before 111 came does not return with the next 112.
+t-oneof: Pool -> Outcome
+t-oneof p =
+  let one = Cons 130 (Cons 7 (Cons 2 (Cons 8 (Cons 1 Nil)))) in
+  let empty = Cons 130 (Cons 7 (Cons 0 Nil)) in
+  let nine = Cons 248 (Cons 6 (Cons 9 Nil)) in
+  outcome "oneof-of-messages"
+    (Cons (expect-true "one after the other merge" (again p (list/append one empty) == "[130, 7, 2, 8, 1]"))
+    (Cons (expect-true "another member between clears" (again p (list/append one (list/append nine empty)) == "[130, 7, 0]"))
+    (Cons (expect-true "only the parts after it merge" (again p (list/append one (list/append nine (list/append empty one))) == "[130, 7, 2, 8, 1]"))
+    (Cons (expect-true "another member last" (again p (list/append one nine) == "[248, 6, 9]")) Nil))))
+
 message-tests: Pool -> List Outcome
-message-tests p = Cons (t-nesting p) (Cons (t-range p) (Cons (t-built-spans p) (Cons (t-lengths p) (Cons (t-order p) Nil))))
+message-tests p = Cons (t-nesting p) (Cons (t-range p) (Cons (t-built-spans p) (Cons (t-lengths p) (Cons (t-order p) (Cons (t-oneof p) Nil)))))
