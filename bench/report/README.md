@@ -38,6 +38,8 @@ Every difference is significant at p < 0.05 (Wilcoxon's signed-rank test on the 
 
 ## cinch-protobuf against prost: from 5.8x slower (decode/verified) to 30x slower (encode) (time per call, lower is faster): decode and encode a 3 KB Protocol Buffers message (bench.Order) · protobuf/compare/2026-12-23T1742-chatg
 
+Cinch was built here with patches of ours that Cinch does not have yet, so a program you build with Cinch's own `cinch build` may be slower than these figures. Patch 0011 reaches a program only through our driver, `cinch-project`, whichever compiler has it.
+
 Reference: `protobuf/compare/2026-12-23T1742-chatg`.
 
 - Machine: chatg, 12 cores (Intel(R) Core(TM) Ultra X7 358H, microcode 0x11a), a KVM guest on girdwood, kernel 7.0.0-56-generic, load 0.4, 1.3, 1.5 at the start
@@ -70,6 +72,8 @@ Every difference is significant at p < 0.05 (Wilcoxon's signed-rank test on the 
 
 **Preliminary.** These figures are the wall-clock time of one call on a shared VM (cincha, load 3.7, 2.4, 1.6 at the start of the run; clock: the Cinch runtime's monotonic clock (cinch_clock_monotonic_ns) around one call), and have not been reviewed for integrity.
 
+Cinch was built here with patches of ours that Cinch does not have yet, so a program you build with Cinch's own `cinch build` may be slower than these figures. Patch 0011 reaches a program only through our driver, `cinch-project`, whichever compiler has it.
+
 Reference: `protobuf/compare/2026-12-23T1527-cincha`.
 
 - Machine: cincha, 8 cores (AMD Ryzen AI 5 340 w/ Radeon 840M), kernel 7.0.0-48-generic, load 3.7, 2.4, 1.6 at the start
@@ -101,6 +105,8 @@ Every difference is significant at p < 0.001 (Wilcoxon's signed-rank test on the
 ## cinch-protobuf against prost: from 3.0x slower (decode/trusted) to 26x slower (encode) (time per call, lower is faster): decode and encode a 3 KB Protocol Buffers message (bench.Order) · protobuf/compare/2026-12-23T1329-cincha · Preliminary: not reviewed for integrity
 
 **Preliminary.** These figures are the wall-clock time of one call on a shared VM (cincha, load 4.0, 2.6, 2.6 at the start of the run; clock: the Cinch runtime's monotonic clock (cinch_clock_monotonic_ns) around one call), and have not been reviewed for integrity.
+
+Cinch was built here with patches of ours that Cinch does not have yet, so a program you build with Cinch's own `cinch build` may be slower than these figures. Patch 0011 reaches a program only through our driver, `cinch-project`, whichever compiler has it.
 
 Reference: `protobuf/compare/2026-12-23T1329-cincha`.
 
