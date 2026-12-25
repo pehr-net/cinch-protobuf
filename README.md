@@ -182,7 +182,7 @@ Each round is a faint dot and each median a large one with its 95% interval; the
 
 Every difference is significant at p < 0.05 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
 
-Not like for like: in decode/verified, prost checks varints within 64 bits and a known field's wire type, which Cinch does not, and Cinch checks tags of at most five bytes, which prost does not; in encode, Cinch checks string bounds and nesting depth, which prost does not; in encode, upb checks required fields, which Cinch does not, and Cinch checks string bounds, which upb does not.
+Not like for like: prost checks varints within 64 bits and a known field's wire type, which Cinch does not, and Cinch checks tags of at most five bytes, which prost does not (in decode/verified); Cinch checks string bounds and nesting depth, which prost does not (in encode); upb checks required fields, which Cinch does not, and Cinch checks string bounds, which upb does not (in encode).
 
 What each checks of its input:
 
