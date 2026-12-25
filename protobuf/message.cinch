@@ -27,7 +27,6 @@ import data/array as array
 import data/bool as bool
 import data/bytes as bytes
 import data/core
-import data/list as list
 import data/nat as nat
 import data/option as option
 import protobuf/schema
@@ -59,7 +58,13 @@ msg-empty t = Msg { mtype = t, mhits = Nil }
 
 -- | `later` merged over `earlier`, as parsing their bytes one after the other would.
 msg-merge: Msg -> Msg -> Msg
-msg-merge earlier later = Msg { mtype = earlier.mtype, mhits = list/append earlier.mhits later.mhits }
+msg-merge earlier later = Msg { mtype = earlier.mtype, mhits = onto (reverse earlier.mhits) later.mhits }
+
+-- | `newest`, a list newest first, put back in order before `rest`, in the same stack whatever its length.
+onto: List Hit -> List Hit -> List Hit
+onto newest rest = case newest of
+  Nil -> rest
+  Cons h more -> onto more (Cons h rest)
 
 -- Decoding ----------------------------------------------------------------------
 
@@ -84,6 +89,10 @@ fuel c lim = nat-of (wrapping-add-i64 (wrapping-sub-i64 lim (cursor-at c)) 2)
 -- `acc`, newest first. `group` is the number of the group being read, whose end tag ends
 -- it, or -1 for a length-delimited message, which ends at `lim`. `depth` counts this
 -- message and the levels that may still nest in it, unknown groups included.
+--
+-- The next field is read by one last call, which every kind of field shares: written once in each
+-- branch, those calls are compiled into one of a partly applied `parse`, which keeps a stack frame
+-- for each field. A field that fails leaves the cursor failed, and the next call stops there.
 #[decreases(depth, k)]
 parse: (depth <= 101) => Pool -> Message -> Bytes -> Bytes -> I64 -> I64 -> (depth: Nat) -> (k: Nat) -> List Hit -> List Hit
 parse pool m b c lim group depth k acc =
@@ -100,29 +109,34 @@ parse pool m b c lim group depth k acc =
             else if wt == 4 then (if eq-i64 num group then acc else let _ = cursor-fail c in acc)
             else
               let fi = field-by-num m num in
-              case message-field m fi of
-                None -> parse pool m b c lim group depth (k - 1) (unknown b c lim p wt num (depth - 1) acc)
-                Some f ->
-                  if (f.fkind == 11 || f.fkind == 10) && wire-ok f wt then
-                    case pool-message pool f.fsub of
-                      None -> let _ = cursor-fail c in acc
-                      Some sm ->
-                        if wt == 3 then
-                          let sub = parse pool sm b c lim num (depth - 1) (fuel c lim) Nil in
-                          parse pool m b c lim group depth (k - 1) (Cons (Hit { hidx = fi, hval = VMsg (Msg { mtype = f.fsub, mhits = reverse sub }) }) acc)
-                          else
-                            let n = read-varint b c lim in
-                            let s = cursor-at c in
-                            let end = wrapping-add-i64 s n in
-                            if not (cursor-ok c) || n < 0 || lim < end || end < s then let _ = cursor-fail c in acc
-                              else
-                                let sub = parse pool sm b c end (-1) (depth - 1) (fuel c end) Nil in
-                                if cursor-ok c && eq-i64 (cursor-at c) end then
-                                    parse pool m b c lim group depth (k - 1) (Cons (Hit { hidx = fi, hval = VMsg (Msg { mtype = f.fsub, mhits = reverse sub }) }) acc)
-                                  else let _ = cursor-fail c in acc
-                    else if wire-ok f wt then parse pool m b c lim group depth (k - 1) (scalar pool f fi b c lim p wt acc)
-                    else if wt == 2 && f.frep && packable-kind f.fkind then parse pool m b c lim group depth (k - 1) (packed pool f fi b c lim acc)
-                    else parse pool m b c lim group depth (k - 1) (unknown b c lim p wt num (depth - 1) acc)
+              let next =
+                    case message-field m fi of
+                      None -> unknown b c lim p wt num (depth - 1) acc
+                      Some f ->
+                        if (f.fkind == 11 || f.fkind == 10) && wire-ok f wt then
+                          case pool-message pool f.fsub of
+                            None -> let _ = cursor-fail c in acc
+                            Some sm ->
+                              if wt == 3 then
+                                let sub = parse pool sm b c lim num (depth - 1) (fuel c lim) Nil in
+                                Cons (nested f fi sub) acc
+                                else
+                                  let n = read-varint b c lim in
+                                  let s = cursor-at c in
+                                  let end = wrapping-add-i64 s n in
+                                  if not (cursor-ok c) || n < 0 || lim < end || end < s then let _ = cursor-fail c in acc
+                                    else
+                                      let sub = parse pool sm b c end (-1) (depth - 1) (fuel c end) Nil in
+                                      if cursor-ok c && eq-i64 (cursor-at c) end then Cons (nested f fi sub) acc
+                                        else let _ = cursor-fail c in acc
+                          else if wire-ok f wt then scalar pool f fi b c lim p wt acc
+                          else if wt == 2 && f.frep && packable-kind f.fkind then packed pool f fi b c lim acc
+                          else unknown b c lim p wt num (depth - 1) acc in
+              parse pool m b c lim group depth (k - 1) next
+
+-- | Message field `f` (position `fi`) holding the fields `sub`, newest first.
+nested: Field -> I64 -> List Hit -> Hit
+nested f fi sub = Hit { hidx = fi, hval = VMsg (Msg { mtype = f.fsub, mhits = reverse sub }) }
 
 wire-ok: Field -> I64 -> Bool
 wire-ok f wt = eq-i64 f.fwire wt

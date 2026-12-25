@@ -169,6 +169,14 @@ def main():
     c.judged('map-value-absent', b'\x1a\x03\x0a\x01a', *choice, good=True, ours=b'\x1a\x03\x0a\x01a')
     c.judged('map-entry-empty', b'\x1a\x00', *choice, good=True, ours=b'\x1a\x00')
 
+    many = 500_000   # fields of two bytes: what a decoder that keeps stack for each field cannot hold
+    c.judged('many-smallest-fields', b'\x08\x01' * many, *order, good=True)
+    c.judged('many-unknown-fields', b'\x78\x00' * many, *order, good=True)
+    c.judged('many-smallest-messages', b'\x1a\x00' * many, *order, good=True)
+    inner = b'\x78\x00' * many
+    c.judged('many-fields-merged', (b'\x3a' + varint(len(inner)) + inner) * 2, *order, good=True)
+    c.judged('many-fields-cut-short', b'\x08\x01' * many + b'\x08', *order, good=False)
+
     c.judged('nested-101', nested(101), *node, good=False)
     c.judged('cut-short', full[:-1], *order, good=False)
     c.judged('length-past-end', b'\x12\x05Al', *order, good=False)
