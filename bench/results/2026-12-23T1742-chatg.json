@@ -183,7 +183,7 @@
   "review": {
    "by": "the portbench integrity review, method portbench/1",
    "date": "2026-12-23",
-   "covers": "clock, CPU time, launches as the independent unit, warm-up, steal, place, build parity (private-runner portbench/README.md, Integrity)"
+   "covers": "clock, CPU time, launches as the independent unit, warm-up, steal, place, build parity (portbench/README.md, Integrity)"
   }
  },
  "benchmarks": [
