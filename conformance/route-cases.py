@@ -58,6 +58,21 @@ def tree_set():
     return descriptor_pb2.FileDescriptorSet(file=[f])
 
 
+def choice_set():
+    """A proto3 file: a oneof of messages, and a map."""
+    f = descriptor_pb2.FileDescriptorProto(name='choice.proto', package='routes', syntax='proto3')
+    f.message_type.add(name='Point').field.extend([field('x', 1, F.TYPE_INT32), field('y', 2, F.TYPE_INT32)])
+    choice = f.message_type.add(name='Choice')
+    entry = choice.nested_type.add(name='CountsEntry')
+    entry.options.map_entry = True
+    entry.field.extend([field('key', 1, F.TYPE_STRING), field('value', 2, F.TYPE_INT32)])
+    choice.oneof_decl.add(name='which')
+    choice.field.extend([
+        field('point', 1, F.TYPE_MESSAGE, of='.routes.Point', oneof_index=0), field('word', 2, F.TYPE_STRING, oneof_index=0),
+        field('counts', 3, F.TYPE_MESSAGE, F.LABEL_REPEATED, '.routes.Choice.CountsEntry')])
+    return descriptor_pb2.FileDescriptorSet(file=[f])
+
+
 def varint(n):
     out = b''
     while n > 127:
@@ -115,7 +130,9 @@ def main():
     c = Cases()
     c.describe('order.pb', order_set())
     c.describe('tree.pb', tree_set())
+    c.describe('choice.pb', choice_set())
     order, node = ('order.pb', 'bench.Order'), ('tree.pb', 'routes.Node')
+    choice = 'choice.pb', 'routes.Choice'
 
     full = message_factory.GetMessageClass(c.pools['order.pb'].FindMessageTypeByName('bench.Order'))(
         id=2**63 + 7, customer='Zoë', codes=[1, -1, 300], total=12.5, paid=True,
@@ -133,6 +150,13 @@ def main():
     c.judged('oneof-last-member', b'\x22\x01x\x2d\x07\x00\x00\x00', *node, good=True)
     c.judged('enum-undeclared', b'\x18\x05\x18\x09\x18\x01', *node, good=True)
     c.judged('nested-100', nested(100), *node, good=True)
+
+    c.judged('oneof-message-in-two-parts', b'\x0a\x02\x08\x01\x0a\x02\x10\x02', *choice, good=True)
+    c.judged('oneof-message-after-another-member', b'\x0a\x02\x08\x01\x12\x01x\x0a\x02\x10\x02', *choice, good=True)
+    c.judged('map-entry', b'\x1a\x05\x0a\x01a\x10\x07', *choice, good=True)
+    c.judged('map-value-default-written', b'\x1a\x05\x0a\x01a\x10\x00', *choice, good=True)
+    c.judged('map-value-absent', b'\x1a\x03\x0a\x01a', *choice, good=True)
+    c.judged('map-entry-empty', b'\x1a\x00', *choice, good=True)
 
     c.judged('nested-101', nested(101), *node, good=False)
     c.judged('cut-short', full[:-1], *order, good=False)
