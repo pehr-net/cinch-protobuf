@@ -354,7 +354,7 @@ field-size pool m f s hs w depth i =
         Nil -> 0
         Cons h rest -> case h.hval of
           VMsg x -> if has-hit s rest i then
-              (case merged s w i None of
+              (case merged m s w i (if s then -1 else f.foneof) None of
                 None -> 0
                 Some sub -> framed-size f (msg-size pool sub depth))
             else framed-size f (msg-size pool x depth)
@@ -366,21 +366,29 @@ field-size pool m f s hs w depth i =
       Cons h _ -> if f.fpresence || not (is-default h.hval) then value-size f h.hval else 0
 
 -- | Every value of the message field at `i` in `w` (wire order) merged in order,
--- or `None` when it has none. One value is returned as it is.
-merged: Bool -> List Hit -> I64 -> Option Msg -> Option Msg
-merged s w i acc = case w of
+-- or `None` when it has none. One value is returned as it is. `o` is the field's oneof, or
+-- -1: another member of it clears what came before, as parsing does. Hits in field order
+-- (`s`) hold no other member between two of one field's, so there `o` is -1.
+merged: Message -> Bool -> List Hit -> I64 -> I64 -> Option Msg -> Option Msg
+merged m s w i o acc = case w of
   Nil -> acc
   Cons h rest ->
     if eq-i64 h.hidx i then
         (case h.hval of
-          VMsg x -> merged s rest i (case acc of
+          VMsg x -> merged m s rest i o (case acc of
             None -> Some x
             Some a -> Some (msg-merge a x))
-          VInt _ -> merged s rest i acc
-          VSpan _ _ _ -> merged s rest i acc
-          VRaw _ _ _ -> merged s rest i acc)
+          VInt _ -> merged m s rest i o acc
+          VSpan _ _ _ -> merged m s rest i o acc
+          VRaw _ _ _ -> merged m s rest i o acc)
       else if s && i < h.hidx then acc
-      else merged s rest i acc
+      else merged m s rest i o (if in-oneof m o h.hidx then None else acc)
+
+-- | Whether the field at `i` is a member of oneof `o`; no field is of a negative one.
+in-oneof: Message -> I64 -> I64 -> Bool
+in-oneof m o i = 0 <= o && (case message-field m i of
+  None -> False
+  Some g -> eq-i64 g.foneof o)
 
 -- | A message body of `n` bytes with field `f`'s framing: tag and length, or two group tags.
 framed-size: Field -> I64 -> I64
@@ -520,7 +528,7 @@ field-write pool m f s hs w out p depth i =
         Nil -> p
         Cons h rest -> case h.hval of
           VMsg x -> if has-hit s rest i then
-              (case merged s w i None of
+              (case merged m s w i (if s then -1 else f.foneof) None of
                 None -> p
                 Some sub -> framed-write pool f sub out p depth)
             else framed-write pool f x out p depth

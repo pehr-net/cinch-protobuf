@@ -4,13 +4,13 @@
 The program times cinch-protobuf, prost and upb in its own process, each around one call per
 case and round (compare.cinch): prost and upb through cinch-bindings' routes, as a Rust or
 Python program calls this library. This launches it 10 times, the method's independent unit
-(private-runner portbench/README.md, "Integrity"), drops each launch's first round as warm-up, and
+(cinch-ports portbench/README.md, "Integrity"), drops each launch's first round as warm-up, and
 prints every library's median time per case and its ratio to cinch-protobuf's. The libraries must give
 the same answer, or the run fails. cinch-flatbuffers' bench/compare.py, adapted.
 
-With --record, it also writes the run's record (private-runner's portbench/README.md): the
-context and every measured round of every library. bench/record.py is a copy of private-runner's
-portbench/record.py; private-runner's portbench/render.py makes the report and the README's speed
+With --record, it also writes the run's record (cinch-ports' portbench/README.md): the
+context and every measured round of every library. bench/record.py is a copy of cinch-ports'
+portbench/record.py; cinch-ports' portbench/render.py makes the report and the README's speed
 section from the record.
 
 Usage: compare.py COMPARE_EXE VENV [--launches N] [--rounds N] [--record PATH --machine NAME [--host NAME]
@@ -31,7 +31,7 @@ import record  # noqa: E402 - bench/record.py, beside this file
 
 OURS = "cinch-protobuf"
 WARMUP = 1
-# Separate launches of the program are the method's independent unit (private-runner
+# Separate launches of the program are the method's independent unit (cinch-ports
 # portbench/README.md, "Integrity").
 LAUNCHES = 10
 # Which input each library's read trusts. prost and upb check everything decoding checks, as

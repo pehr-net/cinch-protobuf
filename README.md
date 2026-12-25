@@ -4,7 +4,14 @@ Protocol Buffers' binary wire format in Cinch: a reader and a writer driven by m
 descriptions given as data. A `.proto` is compiled once by `protoc --descriptor_set_out`
 into a FileDescriptorSet, and the program reads that set at run time; nothing is generated,
 no protoc plugin emits Cinch source. It is one of the Cinch Ports, the first of our three
-Cinch projects (private-runner's README, "Three projects").
+Cinch projects (cinch-ports' README, "Three projects").
+
+**Status: in development; nothing here is a release.** Built: the binary wire format, read and
+written, and two functions callable from Rust and Python (`validate`, `reencode`). Tested: Google's
+conformance suite for the binary format, this port's own suite, and 60 cases that give the same
+answers from Rust and Python. Proved: every byte access in bounds, no trap on any input, and an end
+to every loop; memory use and whole-message round trips are tested or argued, not proved. Not done:
+JSON and text format, and speed, where it is several times slower than prost.
 
 **An independent implementation, owned by Pehr Anderson, in deference to the upstream
 authors.** It is not affiliated with or endorsed by Google, the Protocol Buffers project or
@@ -18,13 +25,9 @@ suite are authoritative: where this library disagrees with them, the bug is ours
 | Wire primitives: varints (up to ten bytes, overlong tags refused), zigzag, fixed32 and fixed64, length-delimited spans, UTF-8 validation | Written | `tests/wire.cinch` (10 tests) and the conformance suite |
 | Descriptions as data: FileDescriptorSet to a pool of messages and enums, proto2, proto3 and editions (2023 and the unstable edition) with their features resolved per file, message, field and enum; extensions joined to the message they extend | Written | `tests/schema.cinch` (4 groups) on the conformance suite's own descriptor set |
 | Decoding into a message: every scalar kind, strings checked as UTF-8 where the features say so, packed and unpacked repeated fields either way, nested messages, groups, oneofs, closed enums (an undeclared number goes to the unknown fields), unknown fields kept byte for byte, at most 100 messages and groups nested, a range outside the buffer refused | Written | Conformance suite, binary; `tests/message.cinch` (3 groups) for the nesting limit, the range, and a span outside its buffer encoded as empty |
-| Encoding a message: presence and default rules, packed or not by the field's features, oneof last-member rule, merging of repeated occurrences of a singular message, unknown fields written back | Written | Conformance suite, binary |
+| Encoding a message: presence and default rules, packed or not by the field's features, oneof last-member rule, merging of repeated occurrences of a singular message, unknown fields written back, a message member of a oneof starting empty when it is set again after another member | Written | Conformance suite, binary; `tests/message.cinch` for the oneof set again |
 | A view: reading chosen fields straight from the bytes, building nothing | Written | The bench, which requires the same answer as prost and upb |
 | JSON and text format | Not yet | The suite's JSON and text cases are answered "skipped" |
-
-**Known fault.** When a oneof's message member is set, another member replaces it, and the first is
-set again, the message read keeps fields from its first setting. protoc's rule is that it starts
-empty. The conformance suite has no case for it.
 
 **Groups, by rule.** A group the description declares (proto2 `group`, or an editions field
 with `message_encoding = DELIMITED`) is decoded and encoded as a message. A group in a field
@@ -76,8 +79,9 @@ one back, and to no other. By the formats each case's name states:
 | Text format | Text format | Binary, text format or an error | 893 | 0 | 893 |
 
 So every binary case the runner sends passes, in proto2, proto3 and editions alike, up to edition
-2023 and the unstable one. The text format suite shows nothing about this library. Its counts and the binary suite's are
-from 2026-12-24, Stage 3 `--opt 2`; `--opt 0` gave the same totals on 2026-12-23.
+2023 and the unstable one. The text format suite shows nothing about this library. The counts are from 2026-12-25,
+Stage 3 `--opt 2` on plain Cinch (`conformance/result.json`); `--opt 0` gave the same totals on
+2026-12-23, before the encoder was rewritten.
 
 `run.py conformance` prints the runner's summary, with the cases sent and skipped by format and
 syntax, and brings its full report (4.5 MB) back to `scratch/conformance/runner.txt`.
@@ -172,7 +176,7 @@ On the same with two of our patches, 0011 and the first form of 0074, shared com
 | decode/trusted | 1,179,449 | | | | |
 | encode | 467,400 | 54,422 | 70,043 | 8.59 | 6.67 |
 
-2026-12-24 on chatg, prost 0.14.6, protobuf 7.37.1, `--opt 2`. 0074 is being corrected for 32-bit
+2026-12-24 on a 12-core Intel VM, prost 0.14.6, protobuf 7.37.1, `--opt 2`. 0074 is being corrected for 32-bit
 targets; if that changes the x86-64 code, the second table is run again. upb's decode includes the
 Python calls that read each field. On unchanged Cinch the trusted decode costs more than the
 verified one, which has not been looked into.
@@ -214,6 +218,8 @@ flag; that work waits to be ranked against the other ports'.
   over the suite's protos and `bench/*.proto` into `gen/*.pb`; the programs read those
   files. A new message needs a `.proto`, never Cinch source written for it.
 - **Every pin carries its licence** (`upstream.json`, `steps/env.sh`, `competitors/Cargo.toml`).
+- **Upstream changes are tracked in `upstream-ledger.json`**: `watch.py .` (cinch-ports) appends each
+  new commit to what we follow, and `watch.py . --check` finds a credit or a decision missing.
 
 ## Friction met
 
@@ -248,6 +254,8 @@ hand-over note to the session that started this work.
 | `main.cinch`, `tests/` | The test suite |
 | `compare.cinch`, `bench/`, `competitors/`, `profile.cinch` | The speed table and its profile |
 | `conformance/` | Descriptor sets and the runner's summary |
+| `upstream.json`, `upstream-ledger.json` | The pins, and what upstream has that this library has not taken |
+| `cinch-protobuf.cinch`, `package.toml`, `docs/package-readme.md` | What Rust and Python call, and the package's description; its cases are `conformance/routes/`, written by `conformance/route-cases.py` |
 | `port.json`, `steps/` | What ships to the machine set aside for Cinch, and the steps run there |
 
 ## Licence
