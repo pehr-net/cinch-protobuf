@@ -124,9 +124,11 @@ class Cases:
             if ours == out or type(m).FromString(ours) != m:
                 raise SystemExit(f'{name}: the bytes given are upb\'s own, or another message')
             out = ours
-        for export, answer in (('validate', b''), ('reencode', out)):
-            self.add(name, export, data, described, kind,
-                     {'error': 1} if out is None else {'output_len': len(answer), 'output_sha256': hashlib.sha256(answer).hexdigest()})
+        answers = {'validate': {'accepted': True}}
+        if out is not None:
+            answers['reencode'] = {'output_len': len(out), 'output_sha256': hashlib.sha256(out).hexdigest()}
+        for export in ('validate', 'reencode'):
+            self.add(name, export, data, described, kind, {'error': 1} if out is None else answers[export])
 
 
 def main():

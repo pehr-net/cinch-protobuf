@@ -18,7 +18,7 @@ protoc --include_imports --descriptor_set_out=order.pb order.proto
 import cinch_protobuf
 
 order = open("order.pb", "rb").read()
-cinch_protobuf.validate(message, order, b"bench.Order")          # raises when it is not one
+cinch_protobuf.validate(message, order, b"bench.Order")          # None, or raises when it is not one
 same = cinch_protobuf.reencode(message, order, b"bench.Order")   # bytes
 ```
 
@@ -31,8 +31,8 @@ cinch_protobuf::validate(&message, &order, "bench.Order")?;
 let same: Vec<u8> = cinch_protobuf::reencode(&message, &order, "bench.Order")?;
 ```
 
-The same two functions, each giving `Result<Vec<u8>, Error>` with the same `code`; `validate`
-gives an empty one.
+The same two functions with the same `code` in `Error`: `validate` gives `Result<(), Error>`,
+`reencode` `Result<Vec<u8>, Error>`.
 
 ## What each does
 
