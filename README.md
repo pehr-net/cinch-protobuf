@@ -8,7 +8,7 @@ Cinch projects (cinch-ports' README, "Three projects").
 
 **Status: in development; nothing here is a release.** Built: the binary wire format, read and
 written, and two functions callable from Rust and Python (`validate`, `reencode`). Tested: Google's
-conformance suite for the binary format, this port's own suite, and 76 cases that give the same
+conformance suite for the binary format, this port's own suite, and 80 cases that give the same
 answers from Rust and Python. Proved: every byte access in bounds, no trap on any input, and an end
 to every loop; memory use and whole-message round trips are tested or argued, not proved. Not done:
 JSON and text format, and speed, where it is several times slower than prost.
@@ -282,13 +282,13 @@ Counted by feature, so roughly, against what Google's protobuf 7.37.1 for Python
 | | of all features | of the planned ones |
 |---|---|---|
 | Code | 57% (41 of 71) | 60% (41 of 68) |
-| Tests | 45% (32 of 71) | 47% (32 of 68) |
+| Tests | 46% (33 of 71) | 48% (33 of 68) |
 | Proved in bounds | 56% (40 of 71) | 58% (40 of 68) |
 | Proved never to trap | 56% (40 of 71) | 58% (40 of 68) |
 | Proved to end | 56% (40 of 71) | 58% (40 of 68) |
 | Proved right | 0% (0 of 71) | 0% (0 of 68) |
 
-Code: we have it, for a program in Cinch; what Rust and Python can call is said elsewhere on this page. Tests: its answers were compared with the reference or an official test set. The three proofs of safety are counted apart: in bounds (every read and write by index stays inside its buffer), never to trap, and always to end. All three hold of 56% (40 of 71), which is the one figure the results page gives. Proved right: that it gives the right answer is proved. A function with no read by index, or nothing that can trap, is ticked only where a claim covers it, and a type or a constant has nothing to prove and is not. Computed from the committed list and results, never typed in.
+Code: we have it, for a program in Cinch; what Rust and Python can call is said elsewhere on this page. Tests: its answers were compared with the reference or an official test set. The three proofs of safety are counted apart: in bounds (every read and write by index stays inside its buffer), never to trap (running out of memory or stack is not counted as one), and always to end. All three hold of 56% (40 of 71), which is the one figure the results page gives. Proved right: that it gives the right answer is proved. A proof is of the port's own code: what that calls in the standard library is outside it, unless the claim says otherwise. A function with no read by index, or nothing that can trap, is ticked only where a claim covers it, and a type or a constant has nothing to prove and is not. Computed from the committed list and results, never typed in.
 
 **Not written yet:** `Python: SerializeToString with deterministic order of maps`, `prost: encoded_len; Python: ByteSize`, `prost: encode_length_delimited, decode_length_delimited and merge_length_delimited; Python: proto.serialize_length_prefixed and parse_length_prefixed`, `prost: DecodeError, what was wrong and in which field`, `prost: Name, a type's full name and URL`, `Python: reading a field by its name`, `Python: an absent field gives its default`, `Python: ClearField and ClearExtension`, `Python: WhichOneof`, `Python: ListFields`, `Python: IsInitialized, required fields all present`, `Python: DiscardUnknownFields`, `Python: the other Find functions of DescriptorPool: files, enums, fields, extensions, oneofs`, `Python: descriptors: names of enum values, JSON names, defaults and options`, `Python: descriptors: services and methods`, `Python: descriptors: CopyToProto`, `JSON: writing (MessageToJson, MessageToDict)`, `JSON: reading (Parse, ParseDict)`, `JSON: the forms of the well-known types`, `Text format: writing (MessageToString, MessageToBytes)`, `Text format: reading (Parse, Merge)`, `Any: Pack, Unpack, Is and TypeName`, `Timestamp and Duration: conversions`, `FieldMask: union, intersection and merging by a mask`, `Struct and ListValue: as plain values`.
 

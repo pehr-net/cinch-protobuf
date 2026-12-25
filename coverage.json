@@ -25,7 +25,7 @@
   "Map fields": {"ours": ["protobuf/message.cinch:decode", "protobuf/message.cinch:encode"], "tests": ["conformance/binary in, binary out"]},
   "Oneof fields: the last member set wins": {"ours": ["protobuf/message.cinch:decode", "protobuf/message.cinch:encode"], "tests": ["conformance/binary in, binary out"]},
   "Field presence, and proto3 defaults left out": {"ours": ["protobuf/message.cinch:decode", "protobuf/message.cinch:encode"], "tests": ["conformance/binary in, binary out"]},
-  "Extensions, read and written as fields": {"ours": ["protobuf/message.cinch:decode", "protobuf/message.cinch:encode", "protobuf/schema.cinch:pool-load"]},
+  "Extensions, read and written as fields": {"ours": ["protobuf/message.cinch:decode", "protobuf/message.cinch:encode", "protobuf/schema.cinch:pool-load"], "tests": ["cases/reencode"]},
   "MessageSet encoding": {"ours": ["protobuf/message.cinch:decode", "protobuf/message.cinch:encode"], "partly": "its items are kept as unknown fields and written back, not read as the messages they hold"},
   "Unknown fields kept and written back": {"ours": ["protobuf/message.cinch:decode", "protobuf/message.cinch:encode"], "tests": ["conformance/binary in, binary out"]},
   "Malformed input refused, invalid UTF-8 included": {"ours": ["protobuf/message.cinch:decode", "protobuf/wire.cinch:utf8-ok"], "tests": ["conformance/malformed binary refused"]},

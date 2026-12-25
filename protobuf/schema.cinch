@@ -218,8 +218,8 @@ pool-load b =
   let enums = reverse (files-enums b files Nil) in
   let exts = files-extensions b files Nil in
   if is-empty files then None
-    else Some (Pool { pmsgs = array/from-list (map (\d -> build-message b msgs enums exts d) msgs),
-                      penums = array/from-list (map (\d -> build-enum b d) enums) })
+    else Some (Pool { pmsgs = array/from-list (reverse (build-messages b msgs enums exts msgs Nil)),
+                      penums = array/from-list (reverse (build-enums b enums Nil)) })
 
 -- | `prefix` and `name` joined by a dot: `.pkg.Outer` and `Inner`.
 qualify: String -> String -> String
@@ -310,11 +310,25 @@ visit-extensions b depth ctx ms acc = case ms of
         let acc2 = visit-extensions b (depth - 1) mctx (field-spans b m.sstart (span-end m) 3) acc1 in
         visit-extensions b depth ctx rest acc2
 
+-- | Each of `ds` as an `Enum`, last first, before `acc`. The builders below go the same way: a
+-- description's lists are as long as its author likes, and the library's `map` and `filter` can take
+-- stack for each element.
+build-enums: Bytes -> List Decl -> List Enum -> List Enum
+build-enums b ds acc = case ds of
+  Nil -> acc
+  Cons d rest -> build-enums b rest (Cons (build-enum b d) acc)
+
 build-enum: Bytes -> Decl -> Enum
 build-enum b d =
   let s = d.dspan in
-  let values = map (\v -> field-varint b v.sstart (span-end v) 2 0) (field-spans b s.sstart (span-end s) 2) in
-  Enum { ename = d.dname, evalues = map low32-signed values, eclosed = eq-i64 d.dctx.cenum 2 }
+  let values = reverse (enum-numbers b (field-spans b s.sstart (span-end s) 2) Nil) in
+  Enum { ename = d.dname, evalues = values, eclosed = eq-i64 d.dctx.cenum 2 }
+
+-- | The number of each EnumValueDescriptorProto in `vs`, last first, before `acc`.
+enum-numbers: Bytes -> List Span -> List I64 -> List I64
+enum-numbers b vs acc = case vs of
+  Nil -> acc
+  Cons v rest -> enum-numbers b rest (Cons (low32-signed (field-varint b v.sstart (span-end v) 2 0)) acc)
 
 -- | The position of the declaration named `name` in `ds`, or -1.
 #[decreases(ds)]
@@ -323,17 +337,37 @@ decl-index ds name i = case ds of
   Nil -> -1
   Cons d rest -> if d.dname == name then i else decl-index rest name (wrapping-add-i64 i 1)
 
+-- | Each of `ds` as a `Message`, last first, before `acc`.
+build-messages: Bytes -> List Decl -> List Decl -> List Decl -> List Decl -> List Message -> List Message
+build-messages b msgs enums exts ds acc = case ds of
+  Nil -> acc
+  Cons d rest -> build-messages b msgs enums exts rest (Cons (build-message b msgs enums exts d) acc)
+
 -- | Message `d`'s description: its own fields, and every extension of it the
 -- set declares, as a pool with all its extensions registered parses them.
 build-message: Bytes -> List Decl -> List Decl -> List Decl -> Decl -> Message
 build-message b msgs enums exts d =
   let s = d.dspan in
-  let declared = map (\f -> build-field b msgs enums d.dctx f) (field-spans b s.sstart (span-end s) 2) in
-  let extra = map (\x -> build-field b msgs enums x.dctx x.dspan) (filter (\x -> x.dname == d.dname) exts) in
-  let fields = in-number-order (onto (reverse declared) extra) in
+  let declared = build-fields b msgs enums d.dctx (field-spans b s.sstart (span-end s) 2) Nil in
+  let extra = build-extra b msgs enums d.dname exts Nil in
+  let fields = in-number-order (onto declared (reverse extra)) in
   let opts = field-spans b s.sstart (span-end s) 7 in
   let is-map = map-entry b opts in
   Message { mname = d.dname, mfields = array/from-list fields, mlist = fields, mby = number-table fields, mmap = is-map }
+
+-- | Each FieldDescriptorProto in `fs` as a `Field`, last first, before `acc`.
+build-fields: Bytes -> List Decl -> List Decl -> Ctx -> List Span -> List Field -> List Field
+build-fields b msgs enums ctx fs acc = case fs of
+  Nil -> acc
+  Cons f rest -> build-fields b msgs enums ctx rest (Cons (build-field b msgs enums ctx f) acc)
+
+-- | Each of `exts` that extends the message `name` as a `Field`, last first, before `acc`.
+build-extra: Bytes -> List Decl -> List Decl -> String -> List Decl -> List Field -> List Field
+build-extra b msgs enums name exts acc = case exts of
+  Nil -> acc
+  Cons x rest ->
+    let next = if x.dname == name then Cons (build-field b msgs enums x.dctx x.dspan) acc else acc in
+    build-extra b msgs enums name rest next
 
 -- | Whether the MessageOptions in `opts` mark a map's entry.
 map-entry: Bytes -> List Span -> Bool
@@ -347,7 +381,13 @@ map-entry b opts = case opts of
 in-number-order: List Field -> List Field
 in-number-order fs =
   if rising fs 0 then fs
-    else rounds (map (\f -> Cons f Nil) fs) (array/length (array/from-list fs)) 64
+    else rounds (reverse (runs-of-one fs Nil)) (array/length (array/from-list fs)) 64
+
+-- | Each of `fs` in a list of its own, last first, before `acc`.
+runs-of-one: List Field -> List (List Field) -> List (List Field)
+runs-of-one fs acc = case fs of
+  Nil -> acc
+  Cons f rest -> runs-of-one rest (Cons (Cons f Nil) acc)
 
 -- | The one run that merging `runs` in pairs, `j` times at most, leaves: 64 rounds do for any list. `n`
 -- is the fields in all of them.
