@@ -156,11 +156,13 @@ Each round is a faint dot and each median a large one with its 95% interval; the
 
 | case: what it times | cinch-protobuf, ms per call | prost, ms per call | Cinch / prost, time ratio, below 1 = Cinch faster | upb, ms per call | Cinch / upb, time ratio, below 1 = Cinch faster |
 |---|---|---|---|---|---|
-| decode the 3 KB order 5,000 times, checking the input (decode/verified) | 470 | 59.9 | 7.86 | 291 | 1.62 |
-| decode it 5,000 times, trusting the input (Cinch alone) (decode/trusted) | 585 |  |  |  |  |
-| encode the order 20,000 times (encode) | 494 | 40.7 | 12.1 | 61.3 | 8.07 |
+| decode the 3 KB order many times, checking the input (decode/verified) | 470 | 59.9 | 7.86 | 291 | 1.62 |
+| decode it as many times, trusting the input (Cinch alone) (decode/trusted) | 585 |  |  |  |  |
+| encode the order many times (encode) | 494 | 40.7 | 12.1 | 61.3 | 8.07 |
 
 Every difference is significant at p < 0.05 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
+
+This record does not say, for every case, whether Cinch and prost or upb check the same things of their input, so part of a difference may be work one of them does not do.
 <!-- portbench:end -->
 
 ### Instructions per call

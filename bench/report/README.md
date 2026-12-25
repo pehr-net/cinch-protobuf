@@ -30,11 +30,13 @@ Each round is a faint dot and each median a large one with its 95% interval; the
 
 | case: what it times | cinch-protobuf, ms per call | prost, ms per call | Cinch / prost, time ratio, below 1 = Cinch faster | upb, ms per call | Cinch / upb, time ratio, below 1 = Cinch faster |
 |---|---|---|---|---|---|
-| decode the 3 KB order 5,000 times, checking the input (decode/verified) | 470 | 59.9 | 7.86 | 291 | 1.62 |
-| decode it 5,000 times, trusting the input (Cinch alone) (decode/trusted) | 585 |  |  |  |  |
-| encode the order 20,000 times (encode) | 494 | 40.7 | 12.1 | 61.3 | 8.07 |
+| decode the 3 KB order many times, checking the input (decode/verified) | 470 | 59.9 | 7.86 | 291 | 1.62 |
+| decode it as many times, trusting the input (Cinch alone) (decode/trusted) | 585 |  |  |  |  |
+| encode the order many times (encode) | 494 | 40.7 | 12.1 | 61.3 | 8.07 |
 
 Every difference is significant at p < 0.05 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
+
+This record does not say, for every case, whether Cinch and prost or upb check the same things of their input, so part of a difference may be work one of them does not do.
 
 ## cinch-protobuf against prost: from 5.8x slower (decode/verified) to 30x slower (encode) (time per call, lower is faster): decode and encode a 3 KB Protocol Buffers message (bench.Order) · protobuf/compare/2026-12-23T1742-chatg
 
@@ -62,11 +64,13 @@ Each round is a faint dot and each median a large one with its 95% interval; the
 
 | case: what it times | cinch-protobuf, ms per call | prost, ms per call | Cinch / prost, time ratio, below 1 = Cinch faster | upb, ms per call | Cinch / upb, time ratio, below 1 = Cinch faster |
 |---|---|---|---|---|---|
-| decode the 3 KB order 5,000 times, checking the input (decode/verified) | 1391 | 239 | 5.82 | 1182 | 1.18 |
-| decode it 5,000 times, trusting the input (Cinch alone) (decode/trusted) | 812 |  |  |  |  |
-| encode the order 20,000 times (encode) | 1264 | 41.5 | 30.4 | 62.8 | 20.1 |
+| decode the 3 KB order many times, checking the input (decode/verified) | 1391 | 239 | 5.82 | 1182 | 1.18 |
+| decode it as many times, trusting the input (Cinch alone) (decode/trusted) | 812 |  |  |  |  |
+| encode the order many times (encode) | 1264 | 41.5 | 30.4 | 62.8 | 20.1 |
 
 Every difference is significant at p < 0.05 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
+
+This record does not say, for every case, whether Cinch and prost or upb check the same things of their input, so part of a difference may be work one of them does not do.
 
 ## cinch-protobuf against prost: from 5.6x slower (decode/verified) to 31x slower (encode) (time per call, lower is faster): decode and encode a 3 KB Protocol Buffers message (bench.Order) · protobuf/compare/2026-12-23T1527-cincha · Preliminary: not reviewed for integrity
 
@@ -96,11 +100,13 @@ Each round is a faint dot and each median a large one with its 95% interval; the
 
 | case: what it times | cinch-protobuf, ms per call | prost, ms per call | Cinch / prost, time ratio, below 1 = Cinch faster | upb, ms per call | Cinch / upb, time ratio, below 1 = Cinch faster | prost-shim, ms per call | Cinch / prost-shim, time ratio, below 1 = Cinch faster | upb-shim, ms per call | Cinch / upb-shim, time ratio, below 1 = Cinch faster |
 |---|---|---|---|---|---|---|---|---|---|
-| decode the 3 KB order 5,000 times, checking the input (decode/verified) | 1845 | 334 | 5.55 | 1638 | 1.14 | 325 | 5.62 | 527 | 3.57 |
-| decode it 5,000 times, trusting the input (Cinch alone) (decode/trusted) | 989 |  |  |  |  |  |  |  |  |
-| encode the order 20,000 times (encode) | 1665 | 53.6 | 31.2 | 77.5 | 21.6 | 61.3 | 27.2 | 65.3 | 25.7 |
+| decode the 3 KB order many times, checking the input (decode/verified) | 1845 | 334 | 5.55 | 1638 | 1.14 | 325 | 5.62 | 527 | 3.57 |
+| decode it as many times, trusting the input (Cinch alone) (decode/trusted) | 989 |  |  |  |  |  |  |  |  |
+| encode the order many times (encode) | 1665 | 53.6 | 31.2 | 77.5 | 21.6 | 61.3 | 27.2 | 65.3 | 25.7 |
 
 Every difference is significant at p < 0.001 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
+
+This record does not say, for every case, whether Cinch and prost or prost-shim or upb or upb-shim check the same things of their input, so part of a difference may be work one of them does not do.
 
 ## cinch-protobuf against prost: from 3.0x slower (decode/trusted) to 26x slower (encode) (time per call, lower is faster): decode and encode a 3 KB Protocol Buffers message (bench.Order) · protobuf/compare/2026-12-23T1329-cincha · Preliminary: not reviewed for integrity
 
@@ -128,10 +134,12 @@ Each round is a faint dot and each median a large one with its 95% interval; the
 
 | case: what it times | cinch-protobuf, ms per call | prost, ms per call | Cinch / prost, time ratio, below 1 = Cinch faster | upb, ms per call | Cinch / upb, time ratio, below 1 = Cinch faster |
 |---|---|---|---|---|---|
-| decode the 3 KB order 5,000 times, checking the input (decode/verified) | 2385 | 405 | 5.54 | 743 | 3.46 |
-| decode it 5,000 times, trusting the input (Cinch alone) (decode/trusted) | 1335 | 437 | 2.97 | 687 | 1.85 |
-| encode the order 20,000 times (encode) | 2160 | 75.1 | 26.2 | 79.8 | 24.8 |
+| decode the 3 KB order many times, checking the input (decode/verified) | 2385 | 405 | 5.54 | 743 | 3.46 |
+| decode it as many times, trusting the input (Cinch alone) (decode/trusted) | 1335 | 437 | 2.97 | 687 | 1.85 |
+| encode the order many times (encode) | 2160 | 75.1 | 26.2 | 79.8 | 24.8 |
 
 Every difference is significant at p < 0.001 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
 
 Not like for like: in decode/trusted, Cinch reads trusted input and prost verified; in decode/trusted, Cinch reads trusted input and upb verified.
+
+This record does not say, for every case, whether Cinch and prost or upb check the same things of their input, so part of a difference may be work one of them does not do.
