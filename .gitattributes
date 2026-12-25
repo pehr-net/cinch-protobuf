@@ -1,0 +1,3 @@
+# Test inputs: bytes, never lines of text.
+*.bin binary
+*.pb binary

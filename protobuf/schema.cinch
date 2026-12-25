@@ -217,8 +217,9 @@ pool-load b =
   let msgs = reverse (files-messages b files Nil) in
   let enums = reverse (files-enums b files Nil) in
   let exts = files-extensions b files Nil in
+  let names = Names { nmsgs = by-name msgs, nenums = by-name enums, nexts = by-name exts } in
   if is-empty files then None
-    else Some (Pool { pmsgs = array/from-list (reverse (build-messages b msgs enums exts msgs Nil)),
+    else Some (Pool { pmsgs = array/from-list (reverse (build-messages b names msgs Nil)),
                       penums = array/from-list (reverse (build-enums b enums Nil)) })
 
 -- | `prefix` and `name` joined by a dot: `.pkg.Outer` and `Inner`.
@@ -330,44 +331,84 @@ enum-numbers b vs acc = case vs of
   Nil -> acc
   Cons v rest -> enum-numbers b rest (Cons (low32-signed (field-varint b v.sstart (span-end v) 2 0)) acc)
 
--- | The position of the declaration named `name` in `ds`, or -1.
-#[decreases(ds)]
-decl-index: List Decl -> String -> I64 -> I64
-decl-index ds name i = case ds of
-  Nil -> -1
-  Cons d rest -> if d.dname == name then i else decl-index rest name (wrapping-add-i64 i 1)
+-- | A declaration and its position among those of its kind, which is its index in the pool.
+data Placed = { ppos: I64, pdecl: Decl }
+
+-- | Declarations in the order of their names, so one is found by halving: every field of a message or
+-- enum type names it, and every extension names the message it extends. Those of one name keep the
+-- order they came in.
+data Names = { nmsgs: Array Placed, nenums: Array Placed, nexts: Array Placed }
+
+by-name: List Decl -> Array Placed
+by-name ds = array/from-list (in-order (\x y -> string/compare x.pdecl.dname y.pdecl.dname < 0) (reverse (placed ds 0 Nil)))
+
+-- | Each of `ds` with its position, the first at `i`, last first, before `acc`.
+placed: List Decl -> I64 -> List Placed -> List Placed
+placed ds i acc = case ds of
+  Nil -> acc
+  Cons d rest -> placed rest (wrapping-add-i64 i 1) (Cons (Placed { ppos = i, pdecl = d }) acc)
+
+-- | The position in `ps` of the first declaration not before `name`. It is in the `n` from `at` on, or
+-- just after them; `n` halves, so 64 steps do for any array.
+#[decreases(k)]
+first-at: Array Placed -> String -> I64 -> I64 -> Nat -> I64
+first-at ps name at n k = if k == 0 || n <= 0 then at else
+  let half = wrapping-shr-i64 n 1 in
+  let mid = wrapping-add-i64 at half in
+  case array/get ps (nat-of mid) of
+    None -> at
+    Some p ->
+      let before = string/compare p.pdecl.dname name < 0 in
+      first-at ps name (if before then wrapping-add-i64 mid 1 else at)
+        (if before then wrapping-sub-i64 (wrapping-sub-i64 n half) 1 else half) (k - 1)
+
+lower-bound: Array Placed -> String -> I64
+lower-bound ps name =
+  let n = array/length ps in
+  first-at ps name 0 (if n <= 9223372036854775807 then nat/to-i64 n else 0) 64
+
+-- | The first declared of those named `name`.
+named: Array Placed -> String -> Option Placed
+named ps name = case array/get ps (nat-of (lower-bound ps name)) of
+  None -> None
+  Some p -> if p.pdecl.dname == name then Some p else None
 
 -- | Each of `ds` as a `Message`, last first, before `acc`.
-build-messages: Bytes -> List Decl -> List Decl -> List Decl -> List Decl -> List Message -> List Message
-build-messages b msgs enums exts ds acc = case ds of
+build-messages: Bytes -> Names -> List Decl -> List Message -> List Message
+build-messages b names ds acc = case ds of
   Nil -> acc
-  Cons d rest -> build-messages b msgs enums exts rest (Cons (build-message b msgs enums exts d) acc)
+  Cons d rest -> build-messages b names rest (Cons (build-message b names d) acc)
 
 -- | Message `d`'s description: its own fields, and every extension of it the
 -- set declares, as a pool with all its extensions registered parses them.
-build-message: Bytes -> List Decl -> List Decl -> List Decl -> Decl -> Message
-build-message b msgs enums exts d =
+build-message: Bytes -> Names -> Decl -> Message
+build-message b names d =
   let s = d.dspan in
-  let declared = build-fields b msgs enums d.dctx (field-spans b s.sstart (span-end s) 2) Nil in
-  let extra = build-extra b msgs enums d.dname exts Nil in
+  let declared = build-fields b names d.dctx (field-spans b s.sstart (span-end s) 2) Nil in
+  let extra = build-extra b names d.dname (lower-bound names.nexts d.dname) (array/length names.nexts) Nil in
   let fields = in-number-order (onto declared (reverse extra)) in
   let opts = field-spans b s.sstart (span-end s) 7 in
   let is-map = map-entry b opts in
   Message { mname = d.dname, mfields = array/from-list fields, mlist = fields, mby = number-table fields, mmap = is-map }
 
 -- | Each FieldDescriptorProto in `fs` as a `Field`, last first, before `acc`.
-build-fields: Bytes -> List Decl -> List Decl -> Ctx -> List Span -> List Field -> List Field
-build-fields b msgs enums ctx fs acc = case fs of
+build-fields: Bytes -> Names -> Ctx -> List Span -> List Field -> List Field
+build-fields b names ctx fs acc = case fs of
   Nil -> acc
-  Cons f rest -> build-fields b msgs enums ctx rest (Cons (build-field b msgs enums ctx f) acc)
+  Cons f rest -> build-fields b names ctx rest (Cons (build-field b names ctx f) acc)
 
--- | Each of `exts` that extends the message `name` as a `Field`, last first, before `acc`.
-build-extra: Bytes -> List Decl -> List Decl -> String -> List Decl -> List Field -> List Field
-build-extra b msgs enums name exts acc = case exts of
-  Nil -> acc
-  Cons x rest ->
-    let next = if x.dname == name then Cons (build-field b msgs enums x.dctx x.dspan) acc else acc in
-    build-extra b msgs enums name rest next
+-- | Each extension of the message `name` as a `Field`, last first, before `acc`: those of one message
+-- are neighbours, from `at` on. `k` is at least how many there are.
+#[decreases(k)]
+build-extra: Bytes -> Names -> String -> I64 -> Nat -> List Field -> List Field
+build-extra b names name at k acc = if k == 0 then acc else
+  case array/get names.nexts (nat-of at) of
+    None -> acc
+    Some x ->
+      let d = x.pdecl in
+      if d.dname == name
+        then build-extra b names name (wrapping-add-i64 at 1) (k - 1) (Cons (build-field b names d.dctx d.dspan) acc)
+        else acc
 
 -- | Whether the MessageOptions in `opts` mark a map's entry.
 map-entry: Bytes -> List Span -> Bool
@@ -375,65 +416,71 @@ map-entry b opts = case opts of
   Nil -> False
   Cons o rest -> if eq-i64 (field-varint b o.sstart (span-end o) 7 0) 1 then True else map-entry b rest
 
--- | `fs` by field number: as they are when their numbers never fall, which is how most descriptions
--- declare them, else merged from runs of one, in loops. Fields of one number keep their order. (The
--- library's list sort takes stack for each element, and its array sort is not in the library's object.)
+-- | `fs` by field number. Fields of one number keep their order.
 in-number-order: List Field -> List Field
-in-number-order fs =
-  if rising fs 0 then fs
-    else rounds (reverse (runs-of-one fs Nil)) (array/length (array/from-list fs)) 64
+in-number-order = in-order (\x y -> x.fnum < y.fnum)
 
--- | Each of `fs` in a list of its own, last first, before `acc`.
-runs-of-one: List Field -> List (List Field) -> List (List Field)
-runs-of-one fs acc = case fs of
+-- | `xs` in the order `before` gives: as they are when none is before its neighbour, else merged from
+-- runs of one, in loops. Equal ones keep their order. (The library's list sort takes stack for each
+-- element, and its array sort is not in the library's object.)
+in-order: forall a. (a -> a -> Bool) -> List a -> List a
+in-order before xs =
+  if rising before xs then xs
+    else rounds before (reverse (runs-of-one xs Nil)) (array/length (array/from-list xs)) 64
+
+-- | Each of `xs` in a list of its own, last first, before `acc`.
+runs-of-one: forall a. List a -> List (List a) -> List (List a)
+runs-of-one xs acc = case xs of
   Nil -> acc
-  Cons f rest -> runs-of-one rest (Cons (Cons f Nil) acc)
+  Cons x rest -> runs-of-one rest (Cons (Cons x Nil) acc)
 
 -- | The one run that merging `runs` in pairs, `j` times at most, leaves: 64 rounds do for any list. `n`
--- is the fields in all of them.
+-- is the elements in all of them.
 #[decreases(j)]
-rounds: List (List Field) -> Nat -> Nat -> List Field
-rounds runs n j = if j == 0 then Nil else
+rounds: forall a. (a -> a -> Bool) -> List (List a) -> Nat -> Nat -> List a
+rounds before runs n j = if j == 0 then Nil else
   case runs of
     Nil -> Nil
     Cons a rest -> case rest of
       Nil -> a
-      Cons _ _ -> rounds (reverse (pairs runs Nil n n)) n (j - 1)
+      Cons _ _ -> rounds before (reverse (pairs before runs Nil n n)) n (j - 1)
 
 -- | Each two neighbours of `runs` merged, last first, before `acc`.
 #[decreases(k)]
-pairs: List (List Field) -> List (List Field) -> Nat -> Nat -> List (List Field)
-pairs runs acc n k = if k == 0 then acc else
+pairs: forall a. (a -> a -> Bool) -> List (List a) -> List (List a) -> Nat -> Nat -> List (List a)
+pairs before runs acc n k = if k == 0 then acc else
   case runs of
     Nil -> acc
     Cons a rest -> case rest of
       Nil -> Cons a acc
-      Cons b more -> pairs more (Cons (merge a b Nil n) acc) n (k - 1)
+      Cons b more -> pairs before more (Cons (merge before a b Nil n) acc) n (k - 1)
 
--- | `acc` backwards, then `xs` and `ys` merged; `k` is at least the fields in both.
+-- | `acc` backwards, then `xs` and `ys` merged; `k` is at least the elements in both.
 #[decreases(k)]
-merge: List Field -> List Field -> List Field -> Nat -> List Field
-merge xs ys acc k = if k == 0 then onto acc (onto (reverse xs) ys) else
+merge: forall a. (a -> a -> Bool) -> List a -> List a -> List a -> Nat -> List a
+merge before xs ys acc k = if k == 0 then onto acc (onto (reverse xs) ys) else
   case xs of
     Nil -> onto acc ys
     Cons x xr -> case ys of
       Nil -> onto acc xs
       Cons y yr ->
-        let first = y.fnum < x.fnum in
-        merge (if first then xs else xr) (if first then yr else ys) (Cons (if first then y else x) acc) (k - 1)
+        let first = before y x in
+        merge before (if first then xs else xr) (if first then yr else ys) (Cons (if first then y else x) acc) (k - 1)
 
--- | Whether the numbers of `fs` never fall, from `least` on.
-rising: List Field -> I64 -> Bool
-rising fs least = case fs of
+-- | Whether none of `xs` is before the one ahead of it.
+rising: forall a. (a -> a -> Bool) -> List a -> Bool
+rising before xs = case xs of
   Nil -> True
-  Cons f rest -> if f.fnum < least then False else rising rest f.fnum
+  Cons x rest -> case rest of
+    Nil -> True
+    Cons y _ -> if before y x then False else rising before rest
 
 -- | Whether a field of `kind` may be written packed: every scalar.
 packable: I64 -> Bool
 packable kind = not (kind == 9 || kind == 10 || kind == 11 || kind == 12)
 
-build-field: Bytes -> List Decl -> List Decl -> Ctx -> Span -> Field
-build-field b msgs enums mctx f =
+build-field: Bytes -> Names -> Ctx -> Span -> Field
+build-field b names mctx f =
   let e = span-end f in
   let num = field-varint b f.sstart e 3 0 in
   let label = field-varint b f.sstart e 4 1 in
@@ -446,10 +493,11 @@ build-field b msgs enums mctx f =
   let p3opt = eq-i64 (field-varint b f.sstart e 17 0) 1 in
   let rep = eq-i64 label 3 in
   let is-msg = kind == 10 || kind == 11 in
-  let sub = if is-msg then decl-index msgs tname 0 else if kind == 14 then decl-index enums tname 0 else -1 in
+  let decl = if is-msg then named names.nmsgs tname else if kind == 14 then named names.nenums tname else None in
   let packed-opt = packed-option b opts in
   let packed = rep && packable kind && (if packed-opt < 0 then eq-i64 ctx.crepeated 1 else eq-i64 packed-opt 1) in
-  let closed = kind == 14 && enum-closed b enums sub in
+  let sub = option/maybe (-1) (\p -> p.ppos) decl in
+  let closed = kind == 14 && option/maybe False (\p -> eq-i64 p.pdecl.dctx.cenum 2) decl in
   let delim = kind == 10 || (kind == 11 && eq-i64 ctx.cdelim 2) in
   let wire = kind-wire kind delim in
   Field { fnum = num, fname = field-string b f.sstart e 1, fkind = kind, frep = rep, fpacked = packed, fsub = sub,
@@ -473,17 +521,6 @@ packed-option b opts = case opts of
   Nil -> -1
   Cons o rest ->
     if field-has b o.sstart (span-end o) 2 then field-varint b o.sstart (span-end o) 2 0 else packed-option b rest
-
-enum-closed: Bytes -> List Decl -> I64 -> Bool
-enum-closed b enums i = case nth-decl enums i of
-  None -> False
-  Some d -> eq-i64 d.dctx.cenum 2
-
-#[decreases(ds)]
-nth-decl: List Decl -> I64 -> Option Decl
-nth-decl ds i = case ds of
-  Nil -> None
-  Cons d rest -> if eq-i64 i 0 then Some d else nth-decl rest (wrapping-sub-i64 i 1)
 
 -- | The number table for `fields` (in number order): entries for numbers up to
 -- the largest below 4096.

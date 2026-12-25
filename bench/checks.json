@@ -1,0 +1,78 @@
+{
+ "decode/verified": {
+  "cinch-protobuf": {
+   "checks": [
+    "lengths",
+    "varints of at most ten bytes",
+    "field number 0",
+    "wire types",
+    "group ends",
+    "nesting depth",
+    "UTF-8",
+    "tags of at most five bytes"
+   ],
+   "read": "protobuf/message.cinch, view.cinch and wire.cinch at 3e8e4fbd1: decode"
+  },
+  "prost": {
+   "checks": [
+    "lengths",
+    "varints of at most ten bytes",
+    "field number 0",
+    "wire types",
+    "group ends",
+    "nesting depth",
+    "UTF-8",
+    "varints within 64 bits",
+    "a known field's wire type"
+   ],
+   "read": "prost 0.14.6, src/message.rs (merge), src/encoding.rs and src/encoding/varint.rs"
+  },
+  "upb": {
+   "checks": [
+    "lengths",
+    "varints of at most ten bytes",
+    "field number 0",
+    "wire types",
+    "group ends",
+    "nesting depth",
+    "UTF-8",
+    "tags of at most five bytes"
+   ],
+   "read": "protobuf v37.1 (Python's protobuf 7.37.1), python/message.c (MergeFromString), upb/wire/decode.c, reader.c and internal/reader.h"
+  }
+ },
+ "decode/trusted": {
+  "cinch-protobuf": {
+   "checks": [
+    "lengths",
+    "varints of at most ten bytes",
+    "field number 0",
+    "wire types",
+    "group ends",
+    "nesting depth",
+    "tags of at most five bytes"
+   ],
+   "read": "protobuf/view.cinch and wire.cinch at 3e8e4fbd1, as bench/order.cinch's view-answer calls them"
+  }
+ },
+ "encode": {
+  "cinch-protobuf": {
+   "checks": [
+    "string bounds",
+    "nesting depth"
+   ],
+   "read": "protobuf/message.cinch at 3e8e4fbd1: encode"
+  },
+  "prost": {
+   "checks": [],
+   "read": "prost 0.14.6, src/message.rs (encode_to_vec) and src/encoding.rs"
+  },
+  "upb": {
+   "checks": [
+    "required fields",
+    "nesting depth"
+   ],
+   "read": "protobuf v37.1 (Python's protobuf 7.37.1), python/message.c (SerializeToString) and upb/wire/internal/encoder.c"
+  }
+ }
+}

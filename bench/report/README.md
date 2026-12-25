@@ -2,11 +2,55 @@
 
 # cinch-protobuf: bench report
 
-**Preliminary.** 2 of these 3 records have not been reviewed for integrity: their figures are the wall-clock time of one call on a shared VM, each record's clock and load given with it.
+**Preliminary.** 2 of these 4 records have not been reviewed for integrity: their figures are the wall-clock time of one call on a shared VM, each record's clock and load given with it.
 
 Every bench record in [bench/results/](../results/), newest first, rendered by portbench render.py (its README says what a record holds and how these figures are computed). A figure is quoted with its machine and compiler, and between implementations only within one run.
 
+## cinch-protobuf against prost: from 7.9x slower (decode/verified) to 12x slower (encode) (time per call, lower is faster): decode and encode a 3 KB Protocol Buffers message (bench.Order) · protobuf/compare/2026-12-25T1030-chatg
+
+Reference: `protobuf/compare/2026-12-25T1030-chatg`.
+
+- Machine: chatg, 12 cores (Intel(R) Core(TM) Ultra X7 358H, microcode 0x11a), a KVM guest on girdwood, kernel 7.0.0-56-generic, load 0.4, 0.7, 1.4 at the start
+- Compiler: Cinch Stage 3 at upstream `dd48b4847` (2026-12-24), unpatched; `--opt 2`, LTO thin
+- Implementations:
+  - cinch-protobuf (Cinch): cinch-protobuf at `928f3ab87`
+  - prost (Rust crate): prost 0.14.6, cinch-bindings' crates route: prost's decode and encode_to_vec by path, structs derived with prost's macros (bench/routes.cinch)
+  - upb (Python package): protobuf 7.37.1, cinch-bindings' pypi route, call by call; the class built at run time from the descriptor set (bench/routes.cinch)
+- Upstream: protobuf v37.1 `cd9ea386b`, protobuf-docs `7ebe57b81`
+- Launches: 10, each 20 rounds measured after 1 warm-up, the implementations interleaved within each round; every interval is over the launches; clock: portbench's clocks (clocks.rs) around one call: CLOCK_MONOTONIC as real_time, the calling thread's CPU time as cpu_time, the process's as process_cpu_time
+- Run: steal 0.00% of the machine's CPU time; other work kept 0.02 CPUs busy on average; process CPU time over wall time cinch-protobuf 1.00, prost 1.00, upb 1.00
+- Notes: decode: 5,000 reads of bench.Order (about 3 KB: 64 items, 128 packed codes, a nested address), each summing the same fields. encode: the order decoded once, then encoded 20,000 times; the answer sums the lengths and the last encoding's bytes. All three libraries write identical bytes.
+- Record: [2026-12-25T1030-chatg.json](../results/2026-12-25T1030-chatg.json)
+
+![cinch-protobuf against prost: from 7.9x slower (decode/verified) to 12x slower (encode) (time per call, lower is faster): decode and encode a 3 KB Protocol Buffers message (bench.Order) · protobuf/compare/2026-12-25T1030-chatg](./2026-12-25T1030-chatg.svg)
+
+Each round is a faint dot and each median a large one with its 95% interval; the axis is logarithmic.
+
+**decode and encode a 3 KB Protocol Buffers message (bench.Order), `protobuf/compare/2026-12-25T1030-chatg`: time per call in milliseconds, and Cinch's time over each other's.** Cinch is faster than prost in 0 of 2 cases and slower in 2; faster than upb in 0 of 2 cases and slower in 2. A time is the median of 10 launches' medians, each over 20 rounds; a ratio is each launch's median of its rounds paired, then the median over launches, and below 1 Cinch is faster.
+
+| case: what it times | cinch-protobuf, ms per call | prost, ms per call | Cinch / prost, time ratio, below 1 = Cinch faster | upb, ms per call | Cinch / upb, time ratio, below 1 = Cinch faster |
+|---|---|---|---|---|---|
+| decode the 3 KB order many times, checking the input (decode/verified) | 470 | 59.9 | 7.86 | 291 | 1.62 |
+| decode it as many times, trusting the input (Cinch alone) (decode/trusted) | 585 |  |  |  |  |
+| encode the order many times (encode) | 494 | 40.7 | 12.1 | 61.3 | 8.07 |
+
+Every difference is significant at p < 0.05 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
+
+Not like for like: in decode/verified, prost checks varints within 64 bits and a known field's wire type, which Cinch does not, and Cinch checks tags of at most five bytes, which prost does not; in encode, Cinch checks string bounds and nesting depth, which prost does not; in encode, upb checks required fields, which Cinch does not, and Cinch checks string bounds, which upb does not.
+
+What each checks of its input:
+
+- `decode/verified`, cinch-protobuf: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, UTF-8, tags of at most five bytes (read in the source, protobuf/message.cinch, view.cinch and wire.cinch at 3e8e4fbd1: decode)
+- `decode/verified`, prost: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, UTF-8, varints within 64 bits, a known field's wire type (read in the source, prost 0.14.6, src/message.rs (merge), src/encoding.rs and src/encoding/varint.rs)
+- `decode/verified`, upb: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, UTF-8, tags of at most five bytes (read in the source, protobuf v37.1 (Python's protobuf 7.37.1), python/message.c (MergeFromString), upb/wire/decode.c, reader.c and internal/reader.h)
+- `decode/trusted`, cinch-protobuf: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, tags of at most five bytes (read in the source, protobuf/view.cinch and wire.cinch at 3e8e4fbd1, as bench/order.cinch's view-answer calls them)
+- `encode`, cinch-protobuf: string bounds, nesting depth (read in the source, protobuf/message.cinch at 3e8e4fbd1: encode)
+- `encode`, prost: nothing (read in the source, prost 0.14.6, src/message.rs (encode_to_vec) and src/encoding.rs)
+- `encode`, upb: required fields, nesting depth (read in the source, protobuf v37.1 (Python's protobuf 7.37.1), python/message.c (SerializeToString) and upb/wire/internal/encoder.c)
+
 ## cinch-protobuf against prost: from 5.8x slower (decode/verified) to 30x slower (encode) (time per call, lower is faster): decode and encode a 3 KB Protocol Buffers message (bench.Order) · protobuf/compare/2026-12-23T1742-chatg
+
+Cinch was built here with patches of ours that Cinch does not have yet, so a program you build with Cinch's own `cinch build` may be slower than these figures. Patch 0011 reaches a program only through our driver, `cinch-project`, whichever compiler has it.
 
 Reference: `protobuf/compare/2026-12-23T1742-chatg`.
 
@@ -30,15 +74,29 @@ Each round is a faint dot and each median a large one with its 95% interval; the
 
 | case: what it times | cinch-protobuf, ms per call | prost, ms per call | Cinch / prost, time ratio, below 1 = Cinch faster | upb, ms per call | Cinch / upb, time ratio, below 1 = Cinch faster |
 |---|---|---|---|---|---|
-| decode the 3 KB order 20,000 times, checking the input (decode/verified) | 1391 | 239 | 5.82 | 1182 | 1.18 |
-| decode it 20,000 times, trusting the input (Cinch alone) (decode/trusted) | 812 |  |  |  |  |
-| encode the order 20,000 times (encode) | 1264 | 41.5 | 30.4 | 62.8 | 20.1 |
+| decode the 3 KB order many times, checking the input (decode/verified) | 1391 | 239 | 5.82 | 1182 | 1.18 |
+| decode it as many times, trusting the input (Cinch alone) (decode/trusted) | 812 |  |  |  |  |
+| encode the order many times (encode) | 1264 | 41.5 | 30.4 | 62.8 | 20.1 |
 
 Every difference is significant at p < 0.05 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
+
+Not like for like: in decode/verified, prost checks varints within 64 bits and a known field's wire type, which Cinch does not, and Cinch checks tags of at most five bytes, which prost does not; in encode, Cinch checks string bounds and nesting depth, which prost does not; in encode, upb checks required fields, which Cinch does not, and Cinch checks string bounds, which upb does not.
+
+What each checks of its input:
+
+- `decode/verified`, cinch-protobuf: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, UTF-8, tags of at most five bytes (read in the source, protobuf/message.cinch, view.cinch and wire.cinch at 3e8e4fbd1: decode)
+- `decode/verified`, prost: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, UTF-8, varints within 64 bits, a known field's wire type (read in the source, prost 0.14.6, src/message.rs (merge), src/encoding.rs and src/encoding/varint.rs)
+- `decode/verified`, upb: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, UTF-8, tags of at most five bytes (read in the source, protobuf v37.1 (Python's protobuf 7.37.1), python/message.c (MergeFromString), upb/wire/decode.c, reader.c and internal/reader.h)
+- `decode/trusted`, cinch-protobuf: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, tags of at most five bytes (read in the source, protobuf/view.cinch and wire.cinch at 3e8e4fbd1, as bench/order.cinch's view-answer calls them)
+- `encode`, cinch-protobuf: string bounds, nesting depth (read in the source, protobuf/message.cinch at 3e8e4fbd1: encode)
+- `encode`, prost: nothing (read in the source, prost 0.14.6, src/message.rs (encode_to_vec) and src/encoding.rs)
+- `encode`, upb: required fields, nesting depth (read in the source, protobuf v37.1 (Python's protobuf 7.37.1), python/message.c (SerializeToString) and upb/wire/internal/encoder.c)
 
 ## cinch-protobuf against prost: from 5.6x slower (decode/verified) to 31x slower (encode) (time per call, lower is faster): decode and encode a 3 KB Protocol Buffers message (bench.Order) · protobuf/compare/2026-12-23T1527-cincha · Preliminary: not reviewed for integrity
 
 **Preliminary.** These figures are the wall-clock time of one call on a shared VM (cincha, load 3.7, 2.4, 1.6 at the start of the run; clock: the Cinch runtime's monotonic clock (cinch_clock_monotonic_ns) around one call), and have not been reviewed for integrity.
+
+Cinch was built here with patches of ours that Cinch does not have yet, so a program you build with Cinch's own `cinch build` may be slower than these figures. Patch 0011 reaches a program only through our driver, `cinch-project`, whichever compiler has it.
 
 Reference: `protobuf/compare/2026-12-23T1527-cincha`.
 
@@ -62,15 +120,31 @@ Each round is a faint dot and each median a large one with its 95% interval; the
 
 | case: what it times | cinch-protobuf, ms per call | prost, ms per call | Cinch / prost, time ratio, below 1 = Cinch faster | upb, ms per call | Cinch / upb, time ratio, below 1 = Cinch faster | prost-shim, ms per call | Cinch / prost-shim, time ratio, below 1 = Cinch faster | upb-shim, ms per call | Cinch / upb-shim, time ratio, below 1 = Cinch faster |
 |---|---|---|---|---|---|---|---|---|---|
-| decode the 3 KB order 20,000 times, checking the input (decode/verified) | 1845 | 334 | 5.55 | 1638 | 1.14 | 325 | 5.62 | 527 | 3.57 |
-| decode it 20,000 times, trusting the input (Cinch alone) (decode/trusted) | 989 |  |  |  |  |  |  |  |  |
-| encode the order 20,000 times (encode) | 1665 | 53.6 | 31.2 | 77.5 | 21.6 | 61.3 | 27.2 | 65.3 | 25.7 |
+| decode the 3 KB order many times, checking the input (decode/verified) | 1845 | 334 | 5.55 | 1638 | 1.14 | 325 | 5.62 | 527 | 3.57 |
+| decode it as many times, trusting the input (Cinch alone) (decode/trusted) | 989 |  |  |  |  |  |  |  |  |
+| encode the order many times (encode) | 1665 | 53.6 | 31.2 | 77.5 | 21.6 | 61.3 | 27.2 | 65.3 | 25.7 |
 
 Every difference is significant at p < 0.001 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
+
+Not like for like: in decode/verified, prost checks varints within 64 bits and a known field's wire type, which Cinch does not, and Cinch checks tags of at most five bytes, which prost does not; in encode, Cinch checks string bounds and nesting depth, which prost does not; in encode, upb checks required fields, which Cinch does not, and Cinch checks string bounds, which upb does not.
+
+This record does not say, for every case, whether Cinch and prost-shim or upb-shim check the same things of their input, so part of a difference may be work one of them does not do.
+
+What each checks of its input:
+
+- `decode/verified`, cinch-protobuf: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, UTF-8, tags of at most five bytes (read in the source, protobuf/message.cinch, view.cinch and wire.cinch at 3e8e4fbd1: decode)
+- `decode/verified`, prost: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, UTF-8, varints within 64 bits, a known field's wire type (read in the source, prost 0.14.6, src/message.rs (merge), src/encoding.rs and src/encoding/varint.rs)
+- `decode/verified`, upb: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, UTF-8, tags of at most five bytes (read in the source, protobuf v37.1 (Python's protobuf 7.37.1), python/message.c (MergeFromString), upb/wire/decode.c, reader.c and internal/reader.h)
+- `decode/trusted`, cinch-protobuf: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, tags of at most five bytes (read in the source, protobuf/view.cinch and wire.cinch at 3e8e4fbd1, as bench/order.cinch's view-answer calls them)
+- `encode`, cinch-protobuf: string bounds, nesting depth (read in the source, protobuf/message.cinch at 3e8e4fbd1: encode)
+- `encode`, prost: nothing (read in the source, prost 0.14.6, src/message.rs (encode_to_vec) and src/encoding.rs)
+- `encode`, upb: required fields, nesting depth (read in the source, protobuf v37.1 (Python's protobuf 7.37.1), python/message.c (SerializeToString) and upb/wire/internal/encoder.c)
 
 ## cinch-protobuf against prost: from 3.0x slower (decode/trusted) to 26x slower (encode) (time per call, lower is faster): decode and encode a 3 KB Protocol Buffers message (bench.Order) · protobuf/compare/2026-12-23T1329-cincha · Preliminary: not reviewed for integrity
 
 **Preliminary.** These figures are the wall-clock time of one call on a shared VM (cincha, load 4.0, 2.6, 2.6 at the start of the run; clock: the Cinch runtime's monotonic clock (cinch_clock_monotonic_ns) around one call), and have not been reviewed for integrity.
+
+Cinch was built here with patches of ours that Cinch does not have yet, so a program you build with Cinch's own `cinch build` may be slower than these figures. Patch 0011 reaches a program only through our driver, `cinch-project`, whichever compiler has it.
 
 Reference: `protobuf/compare/2026-12-23T1329-cincha`.
 
@@ -92,10 +166,22 @@ Each round is a faint dot and each median a large one with its 95% interval; the
 
 | case: what it times | cinch-protobuf, ms per call | prost, ms per call | Cinch / prost, time ratio, below 1 = Cinch faster | upb, ms per call | Cinch / upb, time ratio, below 1 = Cinch faster |
 |---|---|---|---|---|---|
-| decode the 3 KB order 20,000 times, checking the input (decode/verified) | 2385 | 405 | 5.54 | 743 | 3.46 |
-| decode it 20,000 times, trusting the input (Cinch alone) (decode/trusted) | 1335 | 437 | 2.97 | 687 | 1.85 |
-| encode the order 20,000 times (encode) | 2160 | 75.1 | 26.2 | 79.8 | 24.8 |
+| decode the 3 KB order many times, checking the input (decode/verified) | 2385 | 405 | 5.54 | 743 | 3.46 |
+| decode it as many times, trusting the input (Cinch alone) (decode/trusted) | 1335 | 437 | 2.97 | 687 | 1.85 |
+| encode the order many times (encode) | 2160 | 75.1 | 26.2 | 79.8 | 24.8 |
 
 Every difference is significant at p < 0.001 (Wilcoxon's signed-rank test on the paired ratios, and the 95% interval lies beyond 1 by more than 5%, the spread between separate runs).
 
-Not like for like: in decode/trusted, Cinch reads trusted input and prost verified; in decode/trusted, Cinch reads trusted input and upb verified.
+Not like for like: in decode/trusted, Cinch reads trusted input and prost verified; in decode/trusted, Cinch reads trusted input and upb verified; in decode/verified, prost checks varints within 64 bits and a known field's wire type, which Cinch does not, and Cinch checks tags of at most five bytes, which prost does not; in encode, Cinch checks string bounds and nesting depth, which prost does not; in encode, upb checks required fields, which Cinch does not, and Cinch checks string bounds, which upb does not.
+
+This record does not say, for every case, whether Cinch and prost or upb check the same things of their input, so part of a difference may be work one of them does not do.
+
+What each checks of its input:
+
+- `decode/verified`, cinch-protobuf: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, UTF-8, tags of at most five bytes (read in the source, protobuf/message.cinch, view.cinch and wire.cinch at 3e8e4fbd1: decode)
+- `decode/verified`, prost: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, UTF-8, varints within 64 bits, a known field's wire type (read in the source, prost 0.14.6, src/message.rs (merge), src/encoding.rs and src/encoding/varint.rs)
+- `decode/verified`, upb: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, UTF-8, tags of at most five bytes (read in the source, protobuf v37.1 (Python's protobuf 7.37.1), python/message.c (MergeFromString), upb/wire/decode.c, reader.c and internal/reader.h)
+- `decode/trusted`, cinch-protobuf: lengths, varints of at most ten bytes, field number 0, wire types, group ends, nesting depth, tags of at most five bytes (read in the source, protobuf/view.cinch and wire.cinch at 3e8e4fbd1, as bench/order.cinch's view-answer calls them)
+- `encode`, cinch-protobuf: string bounds, nesting depth (read in the source, protobuf/message.cinch at 3e8e4fbd1: encode)
+- `encode`, prost: nothing (read in the source, prost 0.14.6, src/message.rs (encode_to_vec) and src/encoding.rs)
+- `encode`, upb: required fields, nesting depth (read in the source, protobuf v37.1 (Python's protobuf 7.37.1), python/message.c (SerializeToString) and upb/wire/internal/encoder.c)
