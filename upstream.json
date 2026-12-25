@@ -13,11 +13,11 @@
     "testee.cinch": ["conformance/conformance.proto"]
    },
    "reads": {
-    "conformance/": "infra/run.py --tools builds conformance_test_runner from it; --conformance runs it on testee.cinch",
+    "conformance/": "steps/tools.sh builds conformance_test_runner from it; steps/conformance.sh runs it on testee.cinch",
     "src/google/protobuf/test_messages_proto2.proto": "conformance/descriptors.py",
     "src/google/protobuf/test_messages_proto3.proto": "conformance/descriptors.py",
     "editions/golden/": "conformance/descriptors.py",
-    "cmake/dependencies.cmake": "infra/conf.py DEPS: the abseil-cpp and jsoncpp versions the tools build with"
+    "cmake/dependencies.cmake": "steps/env.sh DEPS: the abseil-cpp and jsoncpp versions the tools build with"
    }
   },
   "protobuf-docs": {

@@ -25,7 +25,22 @@
    "since": "7ebe57b81235ff57a7eff85c1938666c0f319be2",
    "pin_checked": "7ebe57b81235ff57a7eff85c1938666c0f319be2",
    "commits": [],
-   "at_pin": []
+   "at_pin": [
+    {
+     "id": "oneof-message-merged-across-members",
+     "what": "a message member of a oneof that arrives twice with another member between: upb, run on such an input, keeps only the later one; ours merges the two (read in the source, not yet run)",
+     "ours": [
+      "protobuf/message.cinch"
+     ],
+     "class": "correctness",
+     "disposition": "pending",
+     "why": "changes a proved file, so it goes with a test and a fresh proof",
+     "recorded": "2026-12-24",
+     "paths": [
+      "content/programming-guides/encoding.md"
+     ]
+    }
+   ]
   }
  }
 }
