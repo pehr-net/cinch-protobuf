@@ -61,6 +61,16 @@ it goes. The built library is for Linux on x86-64.
 
 A long message takes no more stack than a short one: tested to 16 MiB on a stack of 2 MiB, a Rust
 thread's. A type description with 60,000 fields in one message and 60,000 values in one enum is read on
-that stack too; larger ones are not measured yet. **Take descriptions only from a source you trust.**
+that stack too; larger ones are not measured yet.
+
+**Known faults: small inputs that cost far too much** (found by reading on 2026-12-26; the figures are calculated, nothing was timed).
+
+- **A hostile description runs the process out of memory.** Every message and enum is kept with its full name. In 1 MB, a package
+  name of 500 KB and 250,000 empty messages ask for more than 100 GB, and when memory runs out the calling program ends. So take
+  descriptions only from a source you trust.
+- **A hostile message can be slow, even with a description you trust, if its type declares very many fields.** A field whose number is
+  above the largest declared below 4096, known or not, is looked for among all the declared fields, one after the other: 1 MB of such
+  fields against a type with 60,000 takes some 15 billion steps. Encoding a message whose fields came out of order looks through all its
+  values again for each declared field. For types of a few dozen fields the cost is small.
 
 Not affiliated with or endorsed by Google or the Protocol Buffers project.

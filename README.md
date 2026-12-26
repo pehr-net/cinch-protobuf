@@ -27,7 +27,17 @@ them. Stack is outside the claims proved below, so this rests on those tests.
 enum is read and used (1.9 MB of it), and so is one with 60,000 messages, enums or extensions. Reading a description takes
 time in step with its size: 60,000 fields, enums, or messages without fields each took 0.5 to 0.7 s, 60,000 messages with an
 extension each 1.9 s, and 60,000 messages and enums, each named by a field, 3.2 s (CPU time of a shared machine, 2026-12-25).
-A program reads its description once. Larger ones are not measured yet. Take descriptions only from a source you trust.
+A program reads its description once. Larger ones are not measured yet, and a hostile one is another matter:
+
+**Known faults: small inputs that cost far too much** (found by reading on 2026-12-26; the figures are calculated, nothing was timed).
+
+- **A hostile description runs the process out of memory.** Every message and enum is kept with its full name. In 1 MB, a package
+  name of 500 KB and 250,000 empty messages ask for more than 100 GB, and when memory runs out the calling program ends. So take
+  descriptions only from a source you trust.
+- **A hostile message can be slow, even with a description you trust, if its type declares very many fields.** A field whose number is
+  above the largest declared below 4096, known or not, is looked for among all the declared fields, one after the other: 1 MB of such
+  fields against a type with 60,000 takes some 15 billion steps. Encoding a message whose fields came out of order looks through all its
+  values again for each declared field. For types of a few dozen fields the cost is small.
 
 ## What works
 
